@@ -1,0 +1,251 @@
+import { useEffect, useRef } from 'react';
+import {
+  HAND_CONNECTIONS,
+  type CalibrationProfile,
+  type GestureState,
+  type HandTrackingFrame,
+  type TrackedHand,
+} from '../cv/types';
+
+interface HandTrackerPreviewProps {
+  latestFrameRef: React.MutableRefObject<HandTrackingFrame | null>;
+  calibration: CalibrationProfile;
+  gestureState?: GestureState;
+  upwardVelocity?: number;
+  width?: number;
+  height?: number;
+  className?: string;
+  showCalibrationZone?: boolean;
+}
+
+function drawHandSkeleton(
+  ctx: CanvasRenderingContext2D,
+  hand: TrackedHand,
+  w: number,
+  h: number,
+  color: string,
+  glowColor: string,
+) {
+  ctx.save();
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = color;
+  ctx.shadowColor = glowColor;
+  ctx.shadowBlur = 8;
+
+  for (const [startIdx, endIdx] of HAND_CONNECTIONS) {
+    const a = hand.landmarks[startIdx];
+    const b = hand.landmarks[endIdx];
+    if (!a || !b) continue;
+    ctx.beginPath();
+    ctx.moveTo(a.x * w, a.y * h);
+    ctx.lineTo(b.x * w, b.y * h);
+    ctx.stroke();
+  }
+
+  // Draw landmarks
+  ctx.shadowBlur = 0;
+  for (let i = 0; i < hand.landmarks.length; i++) {
+    const lm = hand.landmarks[i];
+    const isTip = i === 4 || i === 8 || i === 12 || i === 16 || i === 20;
+    ctx.beginPath();
+    ctx.arc(lm.x * w, lm.y * h, isTip ? 3.5 : 2.1, 0, Math.PI * 2);
+    ctx.fillStyle = isTip ? '#ffffff' : color;
+    ctx.fill();
+  }
+
+  // Draw palm centroid ring
+  const cx = hand.palmCenter.x * w;
+  const cy = hand.palmCenter.y * h;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Hand label
+  ctx.font = 'bold 10px Inter, system-ui, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.fillText(hand.side === 'Left' ? 'L' : 'R', cx, cy + 3.5);
+  ctx.restore();
+}
+
+/**
+ * Privacy-first real-time webcam tracking preview.
+ * Visualizes ONLY MediaPipe hand skeletons, palm centers, aim reticle, and calibration zone
+ * on a stylized court radar grid — never displaying the player's face or body.
+ */
+export function HandTrackerPreview({
+  latestFrameRef,
+  calibration,
+  gestureState,
+  upwardVelocity = 0,
+  width = 240,
+  height = 160,
+  className = '',
+  showCalibrationZone = true,
+}: HandTrackerPreviewProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const calRef = useRef(calibration);
+  const stateRef = useRef(gestureState);
+  const velRef = useRef(upwardVelocity);
+
+  calRef.current = calibration;
+  stateRef.current = gestureState;
+  velRef.current = upwardVelocity;
+
+  useEffect(() => {
+    let rafId = 0;
+    let lastDrawnFrameTs = -1;
+    let lastIdleDrawMs = 0;
+
+    const render = (nowMs: number) => {
+      const canvas = canvasRef.current;
+      const frame = latestFrameRef.current;
+      // Cap 2D radar redraws to ~20Hz so WebGL court gets priority GPU/main-thread time
+      const frameTs = frame ? frame.timestampMs : -2;
+      const shouldDraw =
+        (frameTs !== lastDrawnFrameTs && nowMs - lastIdleDrawMs >= 48) ||
+        (frame === null && nowMs - lastIdleDrawMs > 300);
+
+      if (canvas && shouldDraw) {
+        lastDrawnFrameTs = frameTs;
+        lastIdleDrawMs = nowMs;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const w = canvas.width;
+          const h = canvas.height;
+          const cal = calRef.current;
+
+          // Dark court-radar background (zero raw camera face/body pixels)
+          ctx.fillStyle = '#090f1d';
+          ctx.fillRect(0, 0, w, h);
+
+          // Subtle tactical grid
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+          ctx.lineWidth = 1;
+          for (let x = 24; x < w; x += 24) {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, h);
+            ctx.stroke();
+          }
+          for (let y = 24; y < h; y += 24) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(w, y);
+            ctx.stroke();
+          }
+
+          // Calibration target box (only shown inside the Calibration modal, never cramping gameplay!)
+          if (showCalibrationZone) {
+            const boxW = w * 0.52;
+            const boxH = h * 0.44;
+            const bx = cal.centerX * w - boxW * 0.5;
+            const by = cal.centerY * h - boxH * 0.5;
+
+            ctx.save();
+            ctx.setLineDash([5, 4]);
+            ctx.strokeStyle = cal.isCalibrated
+              ? 'rgba(34, 197, 94, 0.55)'
+              : 'rgba(255, 107, 26, 0.55)';
+            ctx.lineWidth = 1.4;
+            ctx.strokeRect(bx, by, boxW, boxH);
+            ctx.restore();
+          }
+
+          // Subtle crosshair marking calibrated center (aim = straight at hoop)
+          const cx = cal.centerX * w;
+          const cy = cal.centerY * h;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(cx - 6, cy);
+          ctx.lineTo(cx + 6, cy);
+          ctx.moveTo(cx, cy - 6);
+          ctx.lineTo(cx, cy + 6);
+          ctx.stroke();
+
+          if (frame) {
+            if (frame.left) {
+              drawHandSkeleton(ctx, frame.left, w, h, '#38bdf8', 'rgba(56, 189, 248, 0.6)');
+            }
+            if (frame.right) {
+              drawHandSkeleton(ctx, frame.right, w, h, '#fb923c', 'rgba(251, 146, 60, 0.6)');
+            }
+
+            // Connect both palms + draw virtual ball midpoint & upward velocity arrow
+            if (frame.left && frame.right) {
+              const lx = frame.left.palmCenter.x * w;
+              const ly = frame.left.palmCenter.y * h;
+              const rx = frame.right.palmCenter.x * w;
+              const ry = frame.right.palmCenter.y * h;
+              const mx = (lx + rx) * 0.5;
+              const my = (ly + ry) * 0.5;
+
+              ctx.strokeStyle = 'rgba(255, 107, 26, 0.55)';
+              ctx.lineWidth = 1.5;
+              ctx.beginPath();
+              ctx.moveTo(lx, ly);
+              ctx.lineTo(rx, ry);
+              ctx.stroke();
+
+              // Virtual basketball marker between palms
+              ctx.beginPath();
+              ctx.arc(mx, my, 9, 0, Math.PI * 2);
+              ctx.fillStyle = 'rgba(255, 107, 26, 0.85)';
+              ctx.fill();
+              ctx.strokeStyle = '#fff7ed';
+              ctx.lineWidth = 1.2;
+              ctx.stroke();
+
+              // Upward velocity vector indicator
+              const upVel = Math.max(0, velRef.current);
+              if (upVel > 0.15) {
+                const arrowLen = Math.min(46, upVel * 24);
+                ctx.strokeStyle = '#4ade80';
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.moveTo(mx, my - 10);
+                ctx.lineTo(mx, my - 10 - arrowLen);
+                ctx.stroke();
+              }
+            }
+          } else {
+            ctx.font = '11px Inter, system-ui, sans-serif';
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.75)';
+            ctx.textAlign = 'center';
+            ctx.fillText('Raise both hands into view', w / 2, h / 2 + 4);
+          }
+
+          // Top status strip
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+          ctx.fillRect(0, 0, w, 20);
+          ctx.font = '600 9.5px Inter, system-ui, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillText(w < 260 ? 'HAND RADAR' : 'HAND RADAR (PRIVACY SAFE)', 7, 13);
+
+          ctx.textAlign = 'right';
+          const fps = frame?.fps ?? 0;
+          ctx.fillStyle = frame && frame.handCount === 2 ? '#4ade80' : '#fbbf24';
+          ctx.fillText(`${frame?.handCount ?? 0}/2 • ${fps} FPS`, w - 7, 13);
+        }
+      }
+      rafId = requestAnimationFrame(render);
+    };
+
+    rafId = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(rafId);
+  }, [latestFrameRef, showCalibrationZone]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={width}
+      height={height}
+      className={`rounded-xl border border-white/15 shadow-xl ${className}`}
+      aria-label="Real-time MediaPipe hand tracking skeleton preview"
+    />
+  );
+}

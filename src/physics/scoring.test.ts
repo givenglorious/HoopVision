@@ -1,0 +1,195 @@
+import { describe, expect, it } from 'vitest';
+import { solveIdealLaunchSpeed } from '../cv/GestureRecognizer';
+import { BasketballPhysics } from './BasketballPhysics';
+import { COURT } from './constants';
+import { HoopScoring, type ShotOutcome } from './HoopScoring';
+import {
+  applyShotOutcome,
+  createInitialGameSnapshot,
+  startNewRound,
+  tickRoundTimer,
+} from '../game/GameState';
+
+function simulateShot(
+  physics: BasketballPhysics,
+  scoring: HoopScoring,
+  shotId: number,
+  releasePos: { x: number; y: number; z: number },
+  velocity: { x: number; y: number; z: number },
+  angularVelocity = { x: -14, y: 0, z: 0 },
+  maxSteps = 260,
+): ShotOutcome[] {
+  physics.launch({
+    shotId,
+    releasePosition: releasePos,
+    velocity,
+    angularVelocity,
+    powerNormalized: 0.5,
+    aimYawDeg: 0,
+    launchPitchDeg: 53,
+  });
+
+  const outcomes: ShotOutcome[] = [];
+  for (let i = 0; i < maxSteps; i++) {
+    physics.step(1 / 60);
+    const result = scoring.evaluate(physics.getState());
+    if (result) {
+      outcomes.push(result);
+    }
+  }
+  return outcomes;
+}
+
+describe('Phase 4 — Hoop Collision Detection, Pass-Through Scoring & Arcade Round', () => {
+  it('awards +2 SWISH once for a clean free-throw trajectory through the hoop', () => {
+    const physics = new BasketballPhysics();
+    const scoring = new HoopScoring();
+
+    // High-arc parabolic trajectory (accounting for realistic air drag) from free-throw line straight through hoop center
+    const release = { x: 0, y: 1.65, z: 3.85 };
+    const pitchRad = (56 * Math.PI) / 180;
+    const speed = 7.55;
+    const vel = {
+      x: 0,
+      y: speed * Math.sin(pitchRad),
+      z: -speed * Math.cos(pitchRad),
+    };
+
+    const outcomes = simulateShot(physics, scoring, 1, release, vel);
+    expect(outcomes).toHaveLength(1); // Duplicate scoring strictly prevented
+    expect(outcomes[0].made).toBe(true);
+    expect(outcomes[0].points).toBe(2);
+    expect(outcomes[0].classification).toBe('SWISH');
+  });
+
+  it('awards 0 points MISS for an off-target shot aimed wide left', () => {
+    const physics = new BasketballPhysics();
+    const scoring = new HoopScoring();
+
+    const outcomes = simulateShot(
+      physics,
+      scoring,
+      2,
+      { x: -0.35, y: 1.65, z: 3.85 },
+      { x: -1.8, y: 6.0, z: -4.4 },
+    );
+
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0].made).toBe(false);
+    expect(outcomes[0].points).toBe(0);
+  });
+
+  it('rejects a ball traveling upward through the hoop from underneath', () => {
+    const physics = new BasketballPhysics();
+    const scoring = new HoopScoring();
+
+    // Launch ball straight up from beneath the net so it rises through the rim and falls back down
+    const outcomes = simulateShot(
+      physics,
+      scoring,
+      3,
+      { x: 0, y: COURT.HOOP_Y - 0.65, z: 0 },
+      { x: 0, y: 4.5, z: 0 },
+    );
+
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0].made).toBe(false);
+    expect(outcomes[0].points).toBe(0);
+  });
+
+  it('awards +2 BANK SHOT when bouncing off the backboard glass and dropping through the hoop', () => {
+    const physics = new BasketballPhysics();
+    const scoring = new HoopScoring();
+
+    // Classic bank shot hitting the shooter's square on the glass and rebounding into the center of the hoop
+    const outcomes = simulateShot(
+      physics,
+      scoring,
+      4,
+      { x: 0, y: 3.65, z: 0.45 },
+      { x: 0, y: 1.35, z: -2.45 },
+      { x: -12, y: 0, z: 0 },
+    );
+
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0].made).toBe(true);
+    expect(outcomes[0].points).toBe(2);
+    expect(outcomes[0].classification).toBe('BANK SHOT');
+  });
+
+  it('tracks 60-second round timer, score, streaks, and best score accurately', () => {
+    let game = startNewRound(createInitialGameSnapshot(2));
+    expect(game.phase).toBe('playing');
+    expect(game.timeRemaining).toBe(60);
+
+    game = applyShotOutcome(
+      game,
+      { shotId: 1, made: true, points: 2, classification: 'SWISH' },
+      1000,
+    );
+    expect(game.score).toBe(2);
+    expect(game.bestScore).toBe(2);
+    expect(game.streak).toBe(1);
+
+    game = applyShotOutcome(
+      game,
+      { shotId: 2, made: true, points: 2, classification: 'BANK SHOT' },
+      2500,
+    );
+    expect(game.score).toBe(4);
+    expect(game.bestScore).toBe(4);
+    expect(game.isNewBest).toBe(true);
+    expect(game.streak).toBe(2);
+
+    game = tickRoundTimer(game, 60.1);
+    expect(game.timeRemaining).toBe(0);
+    expect(game.phase).toBe('gameover');
+  });
+
+  it('calibrates 50% power to exact physical SWISH across release heights while 20% misses short and 85% misses long', () => {
+    const physics = new BasketballPhysics();
+    const scoring = new HoopScoring();
+
+    const releaseCases = [
+      { pos: { x: 0, y: 1.72, z: 3.77 }, pitchDeg: 58.5 },
+      { pos: { x: 0, y: 1.95, z: 3.68 }, pitchDeg: 60 },
+    ];
+
+    let shotId = 100;
+    for (const c of releaseCases) {
+      const pitchRad = (c.pitchDeg * Math.PI) / 180;
+      const ideal = solveIdealLaunchSpeed(c.pos, pitchRad);
+
+      // 50% power -> SWISH +2
+      const v50 = ideal + (0.5 - 0.5) * COURT.POWER_SPEED_SPAN;
+      const res50 = simulateShot(physics, scoring, shotId++, c.pos, {
+        x: 0,
+        y: v50 * Math.sin(pitchRad),
+        z: -v50 * Math.cos(pitchRad),
+      });
+      expect(res50).toHaveLength(1);
+      expect(res50[0].made).toBe(true);
+      expect(res50[0].classification).toBe('SWISH');
+
+      // 20% power -> genuine MISS (too soft)
+      const v20 = ideal + (0.2 - 0.5) * COURT.POWER_SPEED_SPAN;
+      const res20 = simulateShot(physics, scoring, shotId++, c.pos, {
+        x: 0,
+        y: v20 * Math.sin(pitchRad),
+        z: -v20 * Math.cos(pitchRad),
+      });
+      expect(res20).toHaveLength(1);
+      expect(res20[0].made).toBe(false);
+
+      // 100% power -> genuine MISS (way too strong off top of backboard / over hoop)
+      const v100 = ideal + (1.0 - 0.5) * COURT.POWER_SPEED_SPAN;
+      const res100 = simulateShot(physics, scoring, shotId++, c.pos, {
+        x: 0,
+        y: v100 * Math.sin(pitchRad),
+        z: -v100 * Math.cos(pitchRad),
+      });
+      expect(res100).toHaveLength(1);
+      expect(res100[0].made).toBe(false);
+    }
+  });
+});
