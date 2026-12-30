@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { extractHeadGyroFromMatrix, type HeadBaseline } from './BodyTracker';
 import { CalibrationManager, DEFAULT_CALIBRATION } from './CalibrationManager';
+import { GestureRecognizer } from './GestureRecognizer';
 import { computeHandMetrics, resolveMirroredHandSide, smoothHand } from './HandTracker';
 import type { HandTrackingFrame, TrackedHand } from './types';
 import { mapMediaError } from './WebcamService';
@@ -164,5 +165,64 @@ describe('Phase 1 — Computer Vision & Calibration', () => {
     expect(rightLean!.pose.leanX).toBeGreaterThan(0.5); // +X = lean right
     expect(rightLean!.pose.heightY).toBeLessThan(-0.3); // dipped down
     expect(rightLean!.pose.leanZ).toBeGreaterThan(0.4); // leaned closer
+  });
+
+  it('detects 3D forward Z-pitch gooseneck snap even when 2D Y fingertips barely drop (laptop camera angle)', () => {
+    const cocked = makeRawLandmarks(0.5, 0.5, 0.1);
+    const forwardSnap = makeRawLandmarks(0.5, 0.5, 0.1);
+    // Fingertips stay slightly above knuckles in 2D Y, but pitch sharply forward toward webcam (-Z)
+    for (const idx of [8, 12, 16]) {
+      forwardSnap[idx] = { x: forwardSnap[idx].x, y: 0.45, z: -0.095 };
+    }
+    const mCocked = computeHandMetrics(cocked);
+    const mSnap = computeHandMetrics(forwardSnap);
+    expect(mCocked.fingerUpRatio).toBeGreaterThan(0.8);
+    expect(mSnap.fingerUpRatio).toBeLessThan(0.3);
+  });
+
+  it('stays locked onto shooting hand for up to 1.2s if guide hand peels off early before flicking', () => {
+    const cal = new CalibrationManager();
+    const rec = new GestureRecognizer();
+    const mk = (side: 'Left' | 'Right', x: number, y: number, fu: number, ts: number): TrackedHand => ({
+      side,
+      ...computeHandMetrics(makeRawLandmarks(1 - x, y)),
+      palmCenter: { x, y },
+      fingerUpRatio: fu,
+      confidence: 0.9,
+      timestampMs: ts,
+    });
+
+    // Both hands hold calmly
+    rec.update({ left: mk('Left', 0.38, 0.54, 0.9, 1000), right: mk('Right', 0.62, 0.54, 0.9, 1000), handCount: 2, timestampMs: 1000, fps: 20 }, cal, true, 1000);
+    rec.update({ left: mk('Left', 0.38, 0.54, 0.9, 1060), right: mk('Right', 0.62, 0.54, 0.9, 1060), handCount: 2, timestampMs: 1060, fps: 20 }, cal, true, 1060);
+
+    // Guide hand occluded/peels off for 700ms while shooting hand aims then flicks!
+    const aim1 = rec.update({ left: null, right: mk('Right', 0.62, 0.54, 0.88, 1700), handCount: 1, timestampMs: 1700, fps: 20 }, cal, true, 1700);
+    expect(aim1.state === 'HOLDING' || aim1.state === 'AIMING').toBe(true);
+
+    const s1 = rec.update({ left: null, right: mk('Right', 0.62, 0.49, 0.45, 1760), handCount: 1, timestampMs: 1760, fps: 20 }, cal, true, 1760);
+    const s2 = rec.update({ left: null, right: mk('Right', 0.62, 0.44, 0.12, 1820), handCount: 1, timestampMs: 1820, fps: 20 }, cal, true, 1820);
+    const s3 = rec.update({ left: null, right: mk('Right', 0.62, 0.43, 0.1, 1880), handCount: 1, timestampMs: 1880, fps: 20 }, cal, true, 1880);
+    expect(s1.triggeredShot ?? s2.triggeredShot ?? s3.triggeredShot).not.toBeNull();
+  });
+
+  it('catches a fast decisive 1-frame athletic flick even if hand exits webcam top on the very next frame', () => {
+    const cal = new CalibrationManager();
+    const rec = new GestureRecognizer();
+    const mk = (side: 'Left' | 'Right', x: number, y: number, fu: number, ts: number): TrackedHand => ({
+      side,
+      ...computeHandMetrics(makeRawLandmarks(1 - x, y)),
+      palmCenter: { x, y },
+      fingerUpRatio: fu,
+      confidence: 0.9,
+      timestampMs: ts,
+    });
+
+    rec.update({ left: mk('Left', 0.38, 0.56, 0.9, 2000), right: mk('Right', 0.62, 0.56, 0.9, 2000), handCount: 2, timestampMs: 2000, fps: 18 }, cal, true, 2000);
+    rec.update({ left: mk('Left', 0.38, 0.56, 0.9, 2060), right: mk('Right', 0.62, 0.56, 0.9, 2060), handCount: 2, timestampMs: 2060, fps: 18 }, cal, true, 2060);
+    // 1 fast upward gooseneck frame -> hand exits frame on next tick
+    const f1 = rec.update({ left: mk('Left', 0.38, 0.49, 0.85, 2125), right: mk('Right', 0.62, 0.46, 0.2, 2125), handCount: 2, timestampMs: 2125, fps: 18 }, cal, true, 2125);
+    const f2 = rec.update({ left: mk('Left', 0.38, 0.49, 0.85, 2190), right: null, handCount: 1, timestampMs: 2190, fps: 18 }, cal, true, 2190);
+    expect(f1.triggeredShot ?? f2.triggeredShot).not.toBeNull();
   });
 });

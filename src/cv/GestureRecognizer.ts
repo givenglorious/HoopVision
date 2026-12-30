@@ -47,7 +47,7 @@ export const DEFAULT_GESTURE_CONFIG: GestureConfig = {
   minStrokeDisplacement: 0.072,
   setPointPushThreshold: 0.78,
   setPointMinUpDisp: 0.036,
-  guideHandGraceMs: 360,
+  guideHandGraceMs: 1200,
   cooldownMs: 650,
   resetDurationMs: 200,
   powerDriveMin: 0.25,
@@ -428,8 +428,9 @@ export class GestureRecognizer {
 
     const currentTargetX = this.stableAimOffset.x * this.config.maxTargetOffsetX;
 
-    // Ignore frozen/stale frames (e.g. while MediaPipe is paused during ball flight)
-    const liveFrame = frame && nowMs - frame.timestampMs <= 350 ? frame : null;
+    // Ignore frozen/stale frames (e.g. while MediaPipe is paused during ball flight),
+    // while giving slower CPUs up to 750ms headroom so live frames never falsely drop to idle.
+    const liveFrame = frame && nowMs - frame.timestampMs <= 750 ? frame : null;
 
     if (this.state === 'RESET') {
       const elapsed = Math.max(0, nowMs - this.stateEnteredMs);
@@ -789,30 +790,40 @@ export class GestureRecognizer {
 
     const notDroppingDown = recentNetUp >= -0.008;
     const hasArmingLift =
-      bestUpDisp >= 0.014 ||
-      (bestUpDisp >= 0.01 && forwardPushVelocity * settings.shotSensitivity >= 0.35);
+      bestUpDisp >= 0.012 ||
+      (bestUpDisp >= 0.008 && forwardPushVelocity * settings.shotSensitivity >= 0.3);
     const hasRealShootingLift =
-      bestUpDisp >= 0.022 ||
-      (bestUpDisp >= 0.015 && forwardPushVelocity * settings.shotSensitivity >= 0.38);
+      bestUpDisp >= 0.018 ||
+      (bestUpDisp >= 0.012 && forwardPushVelocity * settings.shotSensitivity >= 0.32);
 
-    // Stage 1 (Arm): wrist begins clearly breaking downward from cocked pose (never on upward glitch rebound!)
+    // Stage 1 (Arm): wrist begins clearly breaking downward/forward from cocked pose (never on glitch rebound!)
     const isGooseneckArming =
       wristSnap.hasPosture &&
       !isFingerReboundingUp &&
       notDroppingDown &&
       hasArmingLift &&
-      wristSnap.peakFingerUp >= 0.35 &&
-      wristSnap.currentFingerUp <= 0.6 &&
-      wristSnap.snapDrop >= 0.18 &&
-      wristSnap.snapVel * settings.shotSensitivity >= 1.2;
+      wristSnap.peakFingerUp >= 0.32 &&
+      wristSnap.currentFingerUp <= 0.62 &&
+      wristSnap.snapDrop >= 0.16 &&
+      wristSnap.snapVel * settings.shotSensitivity >= 1.1;
 
     // Stage 2 (Confirm): fingertips genuinely reached gooseneck follow-through with real upward lift
     const isGooseneckWristFlick =
       isGooseneckArming &&
       hasRealShootingLift &&
       wristSnap.currentFingerUp <= 0.48 &&
-      wristSnap.snapDrop >= 0.28 &&
-      wristSnap.snapVel * settings.shotSensitivity >= 1.35;
+      wristSnap.snapDrop >= 0.24 &&
+      wristSnap.snapVel * settings.shotSensitivity >= 1.15;
+
+    // Decisive athletic flick: hand drove sharply upward AND wrist snapped deep in 1 webcam frame
+    // (prevents fast shots from being swallowed if hand blurs/exits top of webcam on frame 2!)
+    const isDecisiveAthleticFlick =
+      isGooseneckWristFlick &&
+      shooterStroke.upDisp >= 0.055 &&
+      releaseUpVel >= 0.72 &&
+      wristSnap.currentFingerUp <= 0.34 &&
+      wristSnap.snapDrop >= 0.42 &&
+      wristSnap.snapVel * settings.shotSensitivity >= 2.1;
 
     const isHighSetPointPushFlick =
       wristSnap.hasPosture &&
@@ -873,8 +884,9 @@ export class GestureRecognizer {
         }
 
         const armElapsed = sampleTs - this.strokeArmMs;
-        // Require >= 2 consecutive real camera frames (1+ arming frame + confirmed gooseneck frame -> 0% 1-frame glitches!)
-        const minConfirmFrames = wristSnap.hasPosture ? 2 : 1;
+        // Require >= 2 consecutive real camera frames (kills 1-frame stationary glitches!),
+        // unless the shooting hand executed a decisive fast upward launch + deep wrist break.
+        const minConfirmFrames = wristSnap.hasPosture && !isDecisiveAthleticFlick ? 2 : 1;
         const confirmed = strokeConfirmedPose && this.strokeArmFrames >= minConfirmFrames;
         const wasAlreadyConfirmed = this.strokeConfirmed;
         if (confirmed) this.strokeConfirmed = true;
@@ -884,7 +896,9 @@ export class GestureRecognizer {
           armElapsed > 0 &&
           effectiveShotDrive <= this.peakStrokeDrive * 0.99;
         const instantStrongBurst =
-          confirmed && effectiveShotDrive >= (wristSnap.hasPosture ? 1.28 : 1.65);
+          confirmed &&
+          (isDecisiveAthleticFlick ||
+            effectiveShotDrive >= (wristSnap.hasPosture ? 1.28 : 1.65));
         const windowComplete = confirmed && armElapsed >= 75;
 
         if (

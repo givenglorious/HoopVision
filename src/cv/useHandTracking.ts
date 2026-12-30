@@ -88,7 +88,8 @@ export function useHandTracking(
     let wasPaused = false;
     let resumeGraceFrames = 0;
 
-    const tick = (nowMs: number) => {
+    const tick = () => {
+      const nowMs = performance.now();
       // Skip heavy main-thread MediaPipe inference while basketball is flying/orbiting or returning to hands
       // so ball flight, rim rattling, swishes, and catch return run at a locked silky 60fps!
       if (pauseDuringFlightRef?.current) {

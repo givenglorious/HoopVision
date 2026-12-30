@@ -18,8 +18,8 @@ const CDN_HAND_LANDMARKER_MODEL_URL =
 
 const PALM_INDICES = [0, 5, 9, 13, 17] as const;
 const FINGERTIP_INDICES = [4, 8, 12, 16, 20] as const;
-// Keep a dropped hand alive briefly during momentary motion-blur / overlap occlusion
-const DROPOUT_PERSIST_MS = 220;
+// Keep a dropped hand alive briefly during motion-blur / edge-on shooting grip occlusion
+const DROPOUT_PERSIST_MS = 280;
 
 export function computeHandMetrics(
   rawLandmarks: ReadonlyArray<{ x: number; y: number; z: number }>,
@@ -64,12 +64,18 @@ export function computeHandMetrics(
   const avgTipRatio = tipDistSum / FINGERTIP_INDICES.length / scale;
   const openness = Math.max(0, Math.min(1, (avgTipRatio - 0.55) / 0.9));
 
-  // Shooting fingers (index 8, middle 12, ring 16) elevation above knuckles (5, 9, 13):
-  // Positive (+0.5..+1.3) when cocked/aiming under the ball, drops sharply (to <= 0.2 or negative)
-  // on a real gooseneck basketball wrist flick!
+  // Shooting fingers (index 8, middle 12, ring 16) posture relative to knuckles (5, 9, 13):
+  // Combines 2D vertical drop AND 3D forward Z-pitch toward the webcam so gooseneck flicks
+  // register cleanly even on low-angle laptop webcams where fingertips snap toward the lens!
   const mcpMidY = (landmarks[5].y + landmarks[9].y + landmarks[13].y) / 3;
   const tipMidY = (landmarks[8].y + landmarks[12].y + landmarks[16].y) / 3;
-  const fingerUpRatio = Math.max(-1.6, Math.min(1.8, (mcpMidY - tipMidY) / scale));
+  const mcpMidZ = (landmarks[5].z + landmarks[9].z + landmarks[13].z) / 3;
+  const tipMidZ = (landmarks[8].z + landmarks[12].z + landmarks[16].z) / 3;
+  const zForwardSnap = Math.max(0, mcpMidZ - tipMidZ - scale * 0.12) * 1.15;
+  const fingerUpRatio = Math.max(
+    -1.6,
+    Math.min(1.8, (mcpMidY - tipMidY - zForwardSnap) / scale),
+  );
 
   return { landmarks, palmCenter, wrist, scale, openness, fingerUpRatio };
 }
@@ -178,9 +184,9 @@ export class HandTracker {
           },
           runningMode: 'VIDEO',
           numHands: 2,
-          minHandDetectionConfidence: 0.35,
-          minHandPresenceConfidence: 0.35,
-          minTrackingConfidence: 0.4,
+          minHandDetectionConfidence: 0.22,
+          minHandPresenceConfidence: 0.22,
+          minTrackingConfidence: 0.25,
         });
 
       try {
@@ -324,9 +330,9 @@ export class HandTracker {
     } else if (rawHands.length === 1) {
       const single = rawHands[0];
       // Hysteresis matching: if we recently saw both hands, match to whichever previous palm is closer
-      const recentLeft = this.prevLeft && nowMs - this.lastLeftSeenMs < 240 ? this.prevLeft : null;
+      const recentLeft = this.prevLeft && nowMs - this.lastLeftSeenMs < 650 ? this.prevLeft : null;
       const recentRight =
-        this.prevRight && nowMs - this.lastRightSeenMs < 240 ? this.prevRight : null;
+        this.prevRight && nowMs - this.lastRightSeenMs < 650 ? this.prevRight : null;
 
       if (recentLeft && recentRight) {
         const dL = Math.hypot(
