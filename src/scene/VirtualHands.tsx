@@ -348,22 +348,22 @@ export const VirtualHands = memo(function VirtualHands({
         _targetRightQuat.copy(_guardQuat);
       }
     } else {
-      // Authentic "ngeker" basketball shooting pocket:
-      // Shooting hand sits cleanly UNDER & BEHIND the ball cradling its weight;
-      // Guide hand rests flat and lightly on the side wall with fingertips pointing upward.
+      // Authentic first-person basketball shooting form (Photo 1 "ngeker"):
+      // - Shooting hand sits cleanly BEHIND & UNDER the ball (palm facing hoop & up, fingers hugging up the back, thumb inward)
+      // - Guide hand rests lightly on the side hemisphere with fingers pointing upward
       if (rightIsShooter) {
-        _leftSurfDir.set(-0.96, 0.06 + yTilt * 0.35, 0.26).normalize();
-        _rightSurfDir.set(0.34, -0.74 - yTilt * 0.25, 0.58).normalize();
-        _leftUpHint.set(0.08, 0.98, -0.18).normalize();
-        _rightUpHint.set(-0.14, 0.82, -0.56).normalize();
+        _leftSurfDir.set(-0.96, 0.03 + yTilt * 0.25, 0.28).normalize();
+        _rightSurfDir.set(0.18, -0.48 - yTilt * 0.2, 0.86).normalize();
+        _leftUpHint.set(0.06, 0.96, -0.26).normalize();
+        _rightUpHint.set(0, 1, 0);
       } else {
-        _leftSurfDir.set(-0.34, -0.74 + yTilt * 0.25, 0.58).normalize();
-        _rightSurfDir.set(0.96, 0.06 - yTilt * 0.35, 0.26).normalize();
-        _leftUpHint.set(0.14, 0.82, -0.56).normalize();
-        _rightUpHint.set(-0.08, 0.98, -0.18).normalize();
+        _leftSurfDir.set(-0.18, -0.48 + yTilt * 0.2, 0.86).normalize();
+        _rightSurfDir.set(0.96, 0.03 - yTilt * 0.25, 0.28).normalize();
+        _leftUpHint.set(0, 1, 0);
+        _rightUpHint.set(-0.06, 0.96, -0.26).normalize();
       }
 
-      const surfaceRadius = COURT.BALL_RADIUS + 0.016;
+      const surfaceRadius = COURT.BALL_RADIUS + 0.014;
 
       computeTangentHandTransform(
         _ballCenter,
@@ -446,9 +446,9 @@ export const VirtualHands = memo(function VirtualHands({
 
       if (wristPivot) {
         if (isShooter) {
-          // Cocked back cleanly while aiming (-0.20 rad), snapping crisply into full gooseneck (+1.28 rad) on flick!
-          const preSnap = -0.2 + liveSnap * 0.65;
-          wristPivot.rotation.x = preSnap * (1 - handFt) + 1.28 * handFt;
+          // Keep palm 100% flush on the basketball while aiming (0 rad), then snap cleanly into gooseneck (+1.18 rad) on release
+          const preSnap = liveSnap * 0.32;
+          wristPivot.rotation.x = preSnap * (1 - handFt) + 1.18 * handFt;
         } else {
           // Guide hand stays straight & open on peel-away
           wristPivot.rotation.x = handFt * 0.12;
@@ -456,7 +456,7 @@ export const VirtualHands = memo(function VirtualHands({
       }
 
       const openness = tracked ? tracked.openness : 0.55;
-      const gripCurl = isShooter ? 0.24 + (1 - openness) * 0.2 : 0.18 + (1 - openness) * 0.18;
+      const gripCurl = isShooter ? 0.34 + (1 - openness) * 0.18 : 0.24 + (1 - openness) * 0.18;
       const releaseCurl = isShooter ? 0.22 : 0.06; // Guide hand fingers splay open flat like Photo 2!
       const curl = gripCurl * (1 - handFt) + releaseCurl * handFt;
 
@@ -467,16 +467,20 @@ export const VirtualHands = memo(function VirtualHands({
         }
       }
       if (thumb) {
-        thumb.rotation.x = 0.3 * (1 - handFt) + (isShooter ? 0.14 : 0.04) * handFt;
+        thumb.rotation.x = 0.34 * (1 - handFt) + (isShooter ? 0.14 : 0.04) * handFt;
       }
 
       _wristWorld.set(0, -0.048, 0).applyQuaternion(quat).add(pos);
 
-      _elbowWorld.set(
-        center.x * 0.45 + (isLeft ? -0.34 : 0.34),
-        1.06,
-        COURT.CAMERA_POS.z - 0.12,
-      );
+      // Align shooting elbow neatly under the ball (classic vertical shooting L-arm); guide elbow slightly wider
+      const elbowX = isShooter
+        ? isLeft
+          ? -0.22
+          : 0.22
+        : isLeft
+          ? -0.34
+          : 0.34;
+      _elbowWorld.set(center.x * 0.5 + elbowX, 1.04, COURT.CAMERA_POS.z - 0.16);
 
       _armDir.subVectors(_wristWorld, _elbowWorld);
       const armLen = Math.max(0.18, _armDir.length());
