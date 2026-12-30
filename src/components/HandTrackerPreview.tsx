@@ -9,6 +9,7 @@ import {
 
 interface HandTrackerPreviewProps {
   latestFrameRef: React.MutableRefObject<HandTrackingFrame | null>;
+  pauseRedrawRef?: React.MutableRefObject<boolean>;
   calibration: CalibrationProfile;
   gestureState?: GestureState;
   upwardVelocity?: number;
@@ -72,6 +73,7 @@ function drawHandSkeleton(
  */
 export function HandTrackerPreview({
   latestFrameRef,
+  pauseRedrawRef,
   calibration,
   gestureState,
   upwardVelocity = 0,
@@ -95,13 +97,17 @@ export function HandTrackerPreview({
     let lastIdleDrawMs = 0;
 
     const render = (nowMs: number) => {
+      if (pauseRedrawRef?.current) {
+        rafId = requestAnimationFrame(render);
+        return;
+      }
       const canvas = canvasRef.current;
       const frame = latestFrameRef.current;
-      // Cap 2D radar redraws to ~15Hz so WebGL court gets priority GPU/main-thread time
+      // Cap 2D radar redraws to ~12Hz so WebGL court always gets main-thread priority
       const frameTs = frame ? frame.timestampMs : -2;
       const shouldDraw =
-        (frameTs !== lastDrawnFrameTs && nowMs - lastIdleDrawMs >= 66) ||
-        (frame === null && nowMs - lastIdleDrawMs > 350);
+        (frameTs !== lastDrawnFrameTs && nowMs - lastIdleDrawMs >= 80) ||
+        (frame === null && nowMs - lastIdleDrawMs > 380);
 
       if (canvas && shouldDraw) {
         lastDrawnFrameTs = frameTs;
@@ -232,7 +238,7 @@ export function HandTrackerPreview({
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [latestFrameRef, showCalibrationZone]);
+  }, [latestFrameRef, pauseRedrawRef, showCalibrationZone]);
 
   return (
     <canvas

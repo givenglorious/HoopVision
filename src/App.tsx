@@ -43,6 +43,8 @@ const INITIAL_TELEMETRY: HudTelemetry = {
 };
 
 export function App() {
+  const ballInFlightRef = useRef<boolean>(false);
+
   const {
     videoRef,
     webcamStatus,
@@ -60,7 +62,7 @@ export function App() {
     startCameraAndTracking,
     captureCalibration,
     resetCalibration,
-  } = useHandTracking();
+  } = useHandTracking(ballInFlightRef);
 
   const soundEngineRef = useRef<SoundEngine>(new SoundEngine());
   const [muted, setMuted] = useState(false);
@@ -304,6 +306,7 @@ export function App() {
         gyroRef={gyroRef}
         bodyPoseRef={latestBodyPoseRef}
         latestFrameRef={latestFrameRef}
+        ballInFlightOutRef={ballInFlightRef}
         calibrationManager={calibrationManager}
         soundEngine={soundEngineRef.current}
         onShotLaunched={handleShotLaunched}
@@ -343,6 +346,7 @@ export function App() {
           bodyTracked={bodyTracked}
           uiFrame={uiFrame}
           latestFrameRef={latestFrameRef}
+          ballInFlightRef={ballInFlightRef}
           calibration={calibration}
           webcamStatus={webcamStatus}
           trackerStatus={trackerStatus}

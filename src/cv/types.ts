@@ -24,6 +24,7 @@ export interface TrackedHand {
   wrist: Vec2;
   scale: number; // Wrist-to-middle-MCP distance (depth proxy)
   openness: number; // 0 (closed fist) .. 1 (open palm)
+  fingerUpRatio?: number; // (mcpY - tipY)/scale: high (+0.6..+1.3) when cocked/aiming, drops sharply on gooseneck wrist flick
   confidence: number;
   timestampMs: number;
 }
@@ -98,6 +99,7 @@ export interface GestureOutput {
   lastShotPower: number; // 0..1 locked power of last shot
   upwardVelocity: number; // Measured normalized units/sec upward
   forwardPushVelocity: number; // Measured normalized forward extension speed
+  wristSnapProgress?: number; // 0 (cocked aiming set-point) .. 1 (snapped gooseneck follow-through)
   shootingSide: HandSide; // Locked dominant shooting hand
   cooldownProgress: number; // 0..1
   resetProgress: number; // 0..1

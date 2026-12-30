@@ -1,9 +1,10 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 
 export interface GreenEffectState {
-  active: boolean;
+  active: boolean; // True while any shot arc ribbon is active
+  isGreen: boolean; // True for Green Release (88–100% timing & aim)
   shotId: number;
   quality: number;
   startTimeMs: number;
@@ -20,19 +21,27 @@ interface GreenShotEffectProps {
   effectRef: React.MutableRefObject<GreenEffectState>;
 }
 
-const TRAIL_COUNT = 10;
+const RIBBON_POINTS = 20;
 const SPARK_ANGLES = [0, 0.785, 1.57, 2.356, 3.141, 3.927, 4.712, 5.497];
 
+const _segDir = new THREE.Vector3();
+const _toCam = new THREE.Vector3();
+const _side = new THREE.Vector3();
+
 /**
- * Lightweight zero-allocation 3D emerald "GREEN RELEASE" effect:
- * - Expanding shockwave ring + 8 radial ticks at the exact release point
- * - Crisp emerald trail beads following the ball's rainbow arc in flight
+ * Single-draw-call tapered 3D slipstream ribbon trail for EVERY thrown basketball:
+ * - Normal shots: crisp warm ivory-amber motion ribbon giving authentic weight & arc readability
+ * - Green Release (88–100%): vibrant emerald ribbon + fingertip expanding shockwave ring & 8 radial sparks
+ * Zero per-frame allocations for locked 60fps flight smoothness.
  */
 export const GreenShotEffect = memo(function GreenShotEffect({ effectRef }: GreenShotEffectProps) {
+  const { camera } = useThree();
   const burstGroupRef = useRef<THREE.Group | null>(null);
   const ringRef = useRef<THREE.Mesh | null>(null);
   const ringMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
   const sparkRefs = useRef<Array<THREE.Mesh | null>>([]);
+  const ribbonMeshRef = useRef<THREE.Mesh | null>(null);
+
   const sparkMaterial = useMemo(
     () =>
       new THREE.MeshBasicMaterial({
@@ -44,42 +53,73 @@ export const GreenShotEffect = memo(function GreenShotEffect({ effectRef }: Gree
       }),
     [],
   );
-  const trailRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const trailMatRefs = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
+
+  // Pre-allocated single triangle-strip ribbon geometry (1 draw call!)
+  const { ribbonGeom, ribbonPosAttr, ribbonMat } = useMemo(() => {
+    const geom = new THREE.BufferGeometry();
+    const positions = new Float32Array(RIBBON_POINTS * 2 * 3);
+    const indices: number[] = [];
+    for (let i = 0; i < RIBBON_POINTS - 1; i++) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices.push(a, b, c, b, d, c);
+    }
+    const attr = new THREE.BufferAttribute(positions, 3);
+    attr.setUsage(THREE.DynamicDrawUsage);
+    geom.setAttribute('position', attr);
+    geom.setIndex(indices);
+    const mat = new THREE.MeshBasicMaterial({
+      color: '#ffedd5',
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    return { ribbonGeom: geom, ribbonPosAttr: attr, ribbonMat: mat };
+  }, []);
 
   useEffect(() => {
     return () => {
       sparkMaterial.dispose();
+      ribbonGeom.dispose();
+      ribbonMat.dispose();
     };
-  }, [sparkMaterial]);
+  }, [sparkMaterial, ribbonGeom, ribbonMat]);
 
-  const trailHistory = useRef<Array<{ x: number; y: number; z: number }>>(
-    Array.from({ length: TRAIL_COUNT }, () => ({ x: 0, y: -10, z: 0 })),
+  const pointsRef = useRef<Array<{ x: number; y: number; z: number }>>(
+    Array.from({ length: RIBBON_POINTS }, () => ({ x: 0, y: -10, z: 0 })),
   );
+  const pointCountRef = useRef(0);
   const lastShotIdRef = useRef(-1);
   const sampleAccumRef = useRef(0);
+  const fadeOutRef = useRef(0);
 
   useFrame((_, delta) => {
     const fx = effectRef.current;
+    const dt = Math.min(delta, 0.05);
     const nowMs = performance.now();
 
     if (fx.active && fx.shotId !== lastShotIdRef.current) {
       lastShotIdRef.current = fx.shotId;
       sampleAccumRef.current = 0;
-      for (let i = 0; i < TRAIL_COUNT; i++) {
-        trailHistory.current[i].x = fx.originX;
-        trailHistory.current[i].y = fx.originY;
-        trailHistory.current[i].z = fx.originZ;
+      pointCountRef.current = 1;
+      fadeOutRef.current = 1;
+      for (let i = 0; i < RIBBON_POINTS; i++) {
+        pointsRef.current[i].x = fx.originX;
+        pointsRef.current[i].y = fx.originY;
+        pointsRef.current[i].z = fx.originZ;
       }
     }
 
     const elapsedSec = fx.active ? (nowMs - fx.startTimeMs) / 1000 : 99;
-    const burstAlive = fx.active && elapsedSec >= 0 && elapsedSec < 0.48;
+    const burstAlive = fx.active && fx.isGreen && elapsedSec >= 0 && elapsedSec < 0.46;
 
     if (burstGroupRef.current) {
       burstGroupRef.current.visible = burstAlive;
       if (burstAlive) {
-        const p = elapsedSec / 0.48;
+        const p = elapsedSec / 0.46;
         const ease = 1 - Math.pow(1 - p, 3);
         const isPerfect100 = fx.quality >= 99;
         burstGroupRef.current.position.set(fx.originX, fx.originY, fx.originZ);
@@ -103,41 +143,90 @@ export const GreenShotEffect = memo(function GreenShotEffect({ effectRef }: Gree
       }
     }
 
-    const showTrail = fx.active && fx.ballInFlight && elapsedSec < 3.6;
-    if (showTrail) {
-      sampleAccumRef.current += Math.min(delta, 0.05);
-      if (sampleAccumRef.current >= 0.022) {
+    const flightActive = fx.active && fx.ballInFlight && elapsedSec < 4.5;
+    if (flightActive) {
+      fadeOutRef.current = 1;
+      sampleAccumRef.current += dt;
+      if (sampleAccumRef.current >= 0.015) {
         sampleAccumRef.current = 0;
-        for (let i = TRAIL_COUNT - 1; i > 0; i--) {
-          trailHistory.current[i].x = trailHistory.current[i - 1].x;
-          trailHistory.current[i].y = trailHistory.current[i - 1].y;
-          trailHistory.current[i].z = trailHistory.current[i - 1].z;
+        const pts = pointsRef.current;
+        for (let i = RIBBON_POINTS - 1; i > 0; i--) {
+          pts[i].x = pts[i - 1].x;
+          pts[i].y = pts[i - 1].y;
+          pts[i].z = pts[i - 1].z;
         }
-        trailHistory.current[0].x = fx.ballX;
-        trailHistory.current[0].y = fx.ballY;
-        trailHistory.current[0].z = fx.ballZ;
+        pts[0].x = fx.ballX;
+        pts[0].y = fx.ballY;
+        pts[0].z = fx.ballZ;
+        if (pointCountRef.current < RIBBON_POINTS) pointCountRef.current += 1;
+      } else {
+        // Keep ribbon head pinned cleanly to ball center every 60fps frame (zero detached gap!)
+        pointsRef.current[0].x = fx.ballX;
+        pointsRef.current[0].y = fx.ballY;
+        pointsRef.current[0].z = fx.ballZ;
       }
+    } else if (fadeOutRef.current > 0) {
+      fadeOutRef.current = Math.max(0, fadeOutRef.current - dt * 4.5);
     }
 
-    for (let i = 0; i < TRAIL_COUNT; i++) {
-      const m = trailRefs.current[i];
-      const mat = trailMatRefs.current[i];
-      if (!m || !mat) continue;
-      m.visible = showTrail;
-      if (showTrail) {
-        const pt = trailHistory.current[i];
-        const frac = 1 - i / TRAIL_COUNT;
-        m.position.set(pt.x, pt.y, pt.z);
-        const s = 0.28 + frac * 0.65;
-        m.scale.set(s, s, s);
-        mat.opacity = frac * 0.42;
+    const showRibbon = fadeOutRef.current > 0.01 && pointCountRef.current >= 2;
+    if (ribbonMeshRef.current) {
+      ribbonMeshRef.current.visible = showRibbon;
+    }
+
+    if (showRibbon) {
+      const pts = pointsRef.current;
+      const arr = ribbonPosAttr.array as Float32Array;
+      const maxHalfWidth = fx.isGreen ? 0.072 : 0.044;
+
+      ribbonMat.color.set(fx.isGreen ? '#34d399' : '#fed7aa');
+      ribbonMat.opacity = (fx.isGreen ? 0.52 : 0.22) * fadeOutRef.current;
+
+      for (let i = 0; i < RIBBON_POINTS; i++) {
+        const cur = pts[Math.min(i, pointCountRef.current - 1)];
+        const prev = pts[Math.max(0, i - 1)];
+        const next = pts[Math.min(pointCountRef.current - 1, i + 1)];
+
+        _segDir.set(next.x - prev.x, next.y - prev.y, next.z - prev.z);
+        if (_segDir.lengthSq() < 1e-6) {
+          _segDir.set(0, 0, -1);
+        } else {
+          _segDir.normalize();
+        }
+
+        _toCam.set(
+          camera.position.x - cur.x,
+          camera.position.y - cur.y,
+          camera.position.z - cur.z,
+        );
+        _side.crossVectors(_segDir, _toCam);
+        if (_side.lengthSq() < 1e-6) {
+          _side.set(1, 0, 0);
+        } else {
+          _side.normalize();
+        }
+
+        // Smooth teardrop taper: widest just behind ball, razor-thin tail
+        const t = i / (RIBBON_POINTS - 1);
+        const halfW = maxHalfWidth * Math.pow(1 - t, 1.35) * (i === 0 ? 0.55 : 1);
+
+        const base = i * 6;
+        arr[base] = cur.x + _side.x * halfW;
+        arr[base + 1] = cur.y + _side.y * halfW;
+        arr[base + 2] = cur.z + _side.z * halfW;
+        arr[base + 3] = cur.x - _side.x * halfW;
+        arr[base + 4] = cur.y - _side.y * halfW;
+        arr[base + 5] = cur.z - _side.z * halfW;
       }
+
+      ribbonPosAttr.needsUpdate = true;
+      ribbonGeom.computeBoundingSphere();
     }
   });
 
   return (
     <group>
-      {/* Release-point emerald burst ring + radial ticks */}
+      {/* Release-point emerald burst ring + radial ticks (Green Release only) */}
       <group ref={burstGroupRef} visible={false}>
         <mesh ref={ringRef}>
           <ringGeometry args={[0.14, 0.175, 32]} />
@@ -164,27 +253,14 @@ export const GreenShotEffect = memo(function GreenShotEffect({ effectRef }: Gree
         ))}
       </group>
 
-      {/* Pooled emerald arc trail following a Green Release shot */}
-      {Array.from({ length: TRAIL_COUNT }).map((_, idx) => (
-        <mesh
-          key={idx}
-          ref={(el) => {
-            trailRefs.current[idx] = el;
-          }}
-          visible={false}
-        >
-          <sphereGeometry args={[0.062, 10, 8]} />
-          <meshBasicMaterial
-            ref={(el) => {
-              trailMatRefs.current[idx] = el;
-            }}
-            color={idx < 3 ? '#86efac' : '#22c55e'}
-            transparent
-            opacity={0.35}
-            depthWrite={false}
-          />
-        </mesh>
-      ))}
+      {/* Single-draw-call tapered 3D slipstream arc ribbon */}
+      <mesh
+        ref={ribbonMeshRef}
+        geometry={ribbonGeom}
+        material={ribbonMat}
+        frustumCulled={false}
+        visible={false}
+      />
     </group>
   );
 });

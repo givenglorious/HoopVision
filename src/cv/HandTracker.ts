@@ -30,6 +30,7 @@ export function computeHandMetrics(
   wrist: Vec2;
   scale: number;
   openness: number;
+  fingerUpRatio: number;
 } {
   const landmarks: HandLandmark[] = rawLandmarks.map((lm) => ({
     x: mirrorX ? 1 - lm.x : lm.x,
@@ -63,7 +64,14 @@ export function computeHandMetrics(
   const avgTipRatio = tipDistSum / FINGERTIP_INDICES.length / scale;
   const openness = Math.max(0, Math.min(1, (avgTipRatio - 0.55) / 0.9));
 
-  return { landmarks, palmCenter, wrist, scale, openness };
+  // Shooting fingers (index 8, middle 12, ring 16) elevation above knuckles (5, 9, 13):
+  // Positive (+0.5..+1.3) when cocked/aiming under the ball, drops sharply (to <= 0.2 or negative)
+  // on a real gooseneck basketball wrist flick!
+  const mcpMidY = (landmarks[5].y + landmarks[9].y + landmarks[13].y) / 3;
+  const tipMidY = (landmarks[8].y + landmarks[12].y + landmarks[16].y) / 3;
+  const fingerUpRatio = Math.max(-1.6, Math.min(1.8, (mcpMidY - tipMidY) / scale));
+
+  return { landmarks, palmCenter, wrist, scale, openness, fingerUpRatio };
 }
 
 export function smoothHand(
@@ -208,6 +216,7 @@ export class HandTracker {
       hand.wrist.y,
       hand.scale,
       hand.openness,
+      hand.fingerUpRatio ?? 0.8,
       nowMs,
     );
 
@@ -231,6 +240,7 @@ export class HandTracker {
       wrist: filtered.wrist,
       scale: filtered.scale,
       openness: filtered.openness,
+      fingerUpRatio: filtered.fingerUpRatio,
     };
   }
 
@@ -246,8 +256,8 @@ export class HandTracker {
     if (video.currentTime === this.lastVideoTime) {
       return null;
     }
-    // Cap MediaPipe hand inference to ~27Hz (36ms) so webcams never starve WebGL rendering
-    if (this.lastFrameTs > 0 && nowMs - this.lastFrameTs < 36) {
+    // Cap MediaPipe hand inference to ~24Hz (42ms) so webcams never starve 60fps WebGL rendering
+    if (this.lastFrameTs > 0 && nowMs - this.lastFrameTs < 42) {
       return null;
     }
     this.lastVideoTime = video.currentTime;
@@ -278,6 +288,7 @@ export class HandTracker {
         wrist: metrics.wrist,
         scale: metrics.scale,
         openness: metrics.openness,
+        fingerUpRatio: metrics.fingerUpRatio,
         confidence,
         timestampMs: nowMs,
       });

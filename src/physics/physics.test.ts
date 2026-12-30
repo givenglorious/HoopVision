@@ -214,6 +214,45 @@ describe('Phase 3 — Shooting Gesture Recognition & Basketball Physics', () => 
     expect(shot!.powerNormalized).toBeGreaterThanOrEqual(0.6);
   });
 
+  it('does NOT trigger a shot when moving hands up and down ("atas bawahin") without a wrist flick, and DOES shoot on a gooseneck flick', () => {
+    const cal = new CalibrationManager();
+    const recognizer = new GestureRecognizer();
+
+    const makePosturedFrame = (y: number, fingerUpRatio: number, ts: number): HandTrackingFrame => ({
+      left: { ...makeTrackedHand('Left', 0.38, y, ts), fingerUpRatio: 0.85 },
+      right: { ...makeTrackedHand('Right', 0.62, y, ts), fingerUpRatio },
+      handCount: 2,
+      timestampMs: ts,
+      fps: 30,
+    });
+
+    // 1. Settle in cocked "ngeker" aiming pose
+    recognizer.update(makePosturedFrame(0.64, 0.92, 0), cal, true, 0);
+    recognizer.update(makePosturedFrame(0.64, 0.92, 45), cal, true, 45);
+
+    // 2. Pump-fake / move hands rapidly up & down while keeping wrist cocked (no gooseneck snap)
+    const pumpFrames = [
+      { y: 0.54, ts: 90 },
+      { y: 0.44, ts: 130 },
+      { y: 0.58, ts: 175 },
+      { y: 0.68, ts: 220 },
+      { y: 0.50, ts: 265 },
+      { y: 0.42, ts: 305 },
+    ];
+    for (const pf of pumpFrames) {
+      const out = recognizer.update(makePosturedFrame(pf.y, 0.88, pf.ts), cal, true, pf.ts);
+      expect(out.triggeredShot).toBeNull();
+    }
+
+    // 3. Now perform authentic gooseneck wrist flick (fingerUpRatio snaps down from 0.88 -> 0.40 -> -0.10)
+    const r1 = recognizer.update(makePosturedFrame(0.39, 0.4, 345), cal, true, 345);
+    const r2 = recognizer.update(makePosturedFrame(0.37, -0.12, 385), cal, true, 385);
+    const r3 = recognizer.update(makePosturedFrame(0.37, -0.2, 425), cal, true, 425);
+    const shot = r1.triggeredShot ?? r2.triggeredShot ?? r3.triggeredShot;
+    expect(shot).not.toBeNull();
+    expect(shot!.powerNormalized).toBeGreaterThanOrEqual(0.35);
+  });
+
   it('does NOT trigger a shot on tiny hand jitter', () => {
     const cal = new CalibrationManager();
     const recognizer = new GestureRecognizer();

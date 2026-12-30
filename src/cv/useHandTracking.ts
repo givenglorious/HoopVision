@@ -31,7 +31,9 @@ export interface UseHandTrackingResult {
   resetCalibration: () => void;
 }
 
-export function useHandTracking(): UseHandTrackingResult {
+export function useHandTracking(
+  pauseDuringFlightRef?: React.MutableRefObject<boolean>,
+): UseHandTrackingResult {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const webcamServiceRef = useRef<WebcamService | null>(null);
   const handTrackerRef = useRef<HandTracker | null>(null);
@@ -80,6 +82,12 @@ export function useHandTracking(): UseHandTrackingResult {
     stopLoop();
     let lastHeadRunMs = 0;
     const tick = (nowMs: number) => {
+      // Skip heavy main-thread MediaPipe inference while basketball is flying/orbiting the rim
+      // so ball flight, ribbon arc, rim rattling, and swishes run at a locked silky 60fps!
+      if (pauseDuringFlightRef?.current) {
+        rafRef.current = requestAnimationFrame(tick);
+        return;
+      }
       const video = videoRef.current;
       const tracker = handTrackerRef.current;
       const bodyTracker = bodyTrackerRef.current;
@@ -117,7 +125,7 @@ export function useHandTracking(): UseHandTrackingResult {
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
-  }, [stopLoop]);
+  }, [stopLoop, pauseDuringFlightRef]);
 
   const startCameraAndTracking = useCallback(async (): Promise<boolean> => {
     const video = videoRef.current;

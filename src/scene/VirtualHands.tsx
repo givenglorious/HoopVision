@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { GestureOutput, HandTrackingFrame, TrackedHand } from '../cv/types';
@@ -20,12 +20,11 @@ interface VirtualHandsProps {
 }
 
 interface FingerSpec {
-  // Position relative to thumbSign (+1 = thumb side, -1 = pinky side)
   xThumbRelative: number;
   yOffset: number;
   length: number;
   radius: number;
-  splayZ: number; // Gentle fan-out spread around the ball
+  splayZ: number;
 }
 
 // Index, Middle, Ring, Pinky ordered from thumb-side toward pinky-side
@@ -36,12 +35,18 @@ const FINGER_SPECS: ReadonlyArray<FingerSpec> = [
   { xThumbRelative: -0.032, yOffset: 0.038, length: 0.062, radius: 0.0084, splayZ: 0.16 },
 ];
 
-const SKIN_MAIN = '#d9a47e';
-const SKIN_JOINT = '#cf9770';
-const SKIN_SHADE = '#c68d66';
+interface SharedHandMaterials {
+  skinMain: THREE.MeshStandardMaterial;
+  skinJoint: THREE.MeshStandardMaterial;
+  skinShade: THREE.MeshStandardMaterial;
+  sleeve: THREE.MeshStandardMaterial;
+  leftBand: THREE.MeshStandardMaterial;
+  rightBand: THREE.MeshStandardMaterial;
+}
 
 interface SculptedHandMeshProps {
   side: 'Left' | 'Right';
+  mats: SharedHandMaterials;
   handGroupRef: React.RefObject<THREE.Group | null>;
   wristPivotRef: React.RefObject<THREE.Group | null>;
   fingerRefs: React.MutableRefObject<Array<THREE.Group | null>>;
@@ -49,52 +54,50 @@ interface SculptedHandMeshProps {
 }
 
 /**
- * Anatomically oriented 3D hand in local hand space:
- * - Origin (0, 0, 0) = center of palm (so it sits cleanly tangent to the basketball)
+ * Anatomically oriented 3D hand sharing 3 memoized skin materials (cuts ~38 GPU material binds/frame):
+ * - Origin (0, 0, 0) = palm center seated tangent to the basketball
  * - +Z = inward palm normal (pointing INTO the basketball)
  * - +Y = toward fingertips
- * - thumbSign * +X = thumb side (toward player's eyes / opposing thumb)
- * - Positive rotation.x curls fingers INWARD (+Z) to hug the basketball!
+ * - Positive wristPivot.rotation.x snaps the wrist forward into an authentic basketball gooseneck!
  */
-function SculptedHandMesh({
+const SculptedHandMesh = memo(function SculptedHandMesh({
   side,
+  mats,
   handGroupRef,
   wristPivotRef,
   fingerRefs,
   thumbRef,
 }: SculptedHandMeshProps) {
-  // Verified from orthonormal basis: Left thumb is at -X, Right thumb is at +X
   const thumbSign = side === 'Left' ? -1 : 1;
 
   return (
     <group ref={handGroupRef}>
-      {/* Wrist pivot positioned at base of palm so follow-through bends cleanly at the wrist */}
       <group position={[0, -0.046, 0]}>
         <group ref={wristPivotRef}>
-          <mesh position={[0, 0.002, 0]}>
-            <sphereGeometry args={[0.03, 12, 12]} />
-            <meshStandardMaterial color={SKIN_JOINT} roughness={0.62} />
+          <mesh position={[0, 0.002, 0]} material={mats.skinJoint}>
+            <sphereGeometry args={[0.03, 10, 10]} />
           </mesh>
 
           <group position={[0, 0.046, 0]}>
-            <mesh position={[0, 0, 0]} scale={[1.0, 1.0, 0.34]}>
-              <sphereGeometry args={[0.048, 14, 12]} />
-              <meshStandardMaterial color={SKIN_MAIN} roughness={0.6} />
+            <mesh position={[0, 0, 0]} scale={[1.0, 1.0, 0.34]} material={mats.skinMain}>
+              <sphereGeometry args={[0.048, 12, 10]} />
             </mesh>
-            <mesh position={[0, 0.036, 0.002]} rotation={[0, 0, Math.PI / 2]}>
-              <capsuleGeometry args={[0.013, 0.056, 6, 10]} />
-              <meshStandardMaterial color={SKIN_MAIN} roughness={0.6} />
+            <mesh
+              position={[0, 0.036, 0.002]}
+              rotation={[0, 0, Math.PI / 2]}
+              material={mats.skinMain}
+            >
+              <capsuleGeometry args={[0.013, 0.056, 4, 8]} />
             </mesh>
-            <mesh position={[-thumbSign * 0.034, -0.002, 0.002]}>
-              <capsuleGeometry args={[0.013, 0.056, 6, 10]} />
-              <meshStandardMaterial color={SKIN_JOINT} roughness={0.62} />
+            <mesh position={[-thumbSign * 0.034, -0.002, 0.002]} material={mats.skinJoint}>
+              <capsuleGeometry args={[0.013, 0.056, 4, 8]} />
             </mesh>
             <mesh
               position={[thumbSign * 0.032, -0.014, 0.008]}
               rotation={[0.25, 0, -thumbSign * 0.35]}
+              material={mats.skinJoint}
             >
-              <capsuleGeometry args={[0.015, 0.038, 6, 10]} />
-              <meshStandardMaterial color={SKIN_JOINT} roughness={0.62} />
+              <capsuleGeometry args={[0.015, 0.038, 4, 8]} />
             </mesh>
 
             <group
@@ -102,14 +105,12 @@ function SculptedHandMesh({
               position={[thumbSign * 0.044, -0.006, 0.01]}
               rotation={[0.38, -thumbSign * 0.32, -thumbSign * 0.62]}
             >
-              <mesh position={[0, 0.02, 0]}>
-                <capsuleGeometry args={[0.0115, 0.026, 6, 10]} />
-                <meshStandardMaterial color={SKIN_MAIN} roughness={0.6} />
+              <mesh position={[0, 0.02, 0]} material={mats.skinMain}>
+                <capsuleGeometry args={[0.0115, 0.026, 4, 6]} />
               </mesh>
               <group position={[0, 0.04, 0]} rotation={[0.32, 0, thumbSign * 0.14]}>
-                <mesh position={[0, 0.014, 0]}>
-                  <capsuleGeometry args={[0.0098, 0.018, 6, 10]} />
-                  <meshStandardMaterial color={SKIN_SHADE} roughness={0.62} />
+                <mesh position={[0, 0.014, 0]} material={mats.skinShade}>
+                  <capsuleGeometry args={[0.0098, 0.018, 4, 6]} />
                 </mesh>
               </group>
             </group>
@@ -127,19 +128,16 @@ function SculptedHandMesh({
                   position={[spec.xThumbRelative * thumbSign, spec.yOffset, 0.002]}
                   rotation={[0.32, 0, spec.splayZ * thumbSign]}
                 >
-                  <mesh position={[0, p1 * 0.5, 0]}>
-                    <capsuleGeometry args={[spec.radius, p1 * 0.62, 6, 8]} />
-                    <meshStandardMaterial color={SKIN_MAIN} roughness={0.6} />
+                  <mesh position={[0, p1 * 0.5, 0]} material={mats.skinMain}>
+                    <capsuleGeometry args={[spec.radius, p1 * 0.62, 4, 6]} />
                   </mesh>
                   <group position={[0, p1, 0]} rotation={[0.34, 0, 0]}>
-                    <mesh position={[0, p2 * 0.5, 0]}>
-                      <capsuleGeometry args={[spec.radius * 0.9, p2 * 0.58, 6, 8]} />
-                      <meshStandardMaterial color={SKIN_JOINT} roughness={0.6} />
+                    <mesh position={[0, p2 * 0.5, 0]} material={mats.skinJoint}>
+                      <capsuleGeometry args={[spec.radius * 0.9, p2 * 0.58, 4, 6]} />
                     </mesh>
                     <group position={[0, p2, 0]} rotation={[0.26, 0, 0]}>
-                      <mesh position={[0, p3 * 0.48, 0]}>
-                        <capsuleGeometry args={[spec.radius * 0.8, p3 * 0.55, 6, 8]} />
-                        <meshStandardMaterial color={SKIN_SHADE} roughness={0.62} />
+                      <mesh position={[0, p3 * 0.48, 0]} material={mats.skinShade}>
+                        <capsuleGeometry args={[spec.radius * 0.8, p3 * 0.55, 4, 6]} />
                       </mesh>
                     </group>
                   </group>
@@ -151,43 +149,34 @@ function SculptedHandMesh({
       </group>
     </group>
   );
-}
+});
 
 interface ForearmBridgeProps {
   side: 'Left' | 'Right';
+  mats: SharedHandMaterials;
   forearmRef: React.RefObject<THREE.Group | null>;
   wristbandRef: React.RefObject<THREE.Mesh | null>;
 }
 
-/**
- * Dynamic forearm sleeve + athletic wristband dynamically aligned from the player's
- * elbow anchor directly to the wrist joint so there is never a gap or awkward bend.
- */
-function ForearmBridge({ side, forearmRef, wristbandRef }: ForearmBridgeProps) {
-  const accent = side === 'Left' ? '#38bdf8' : '#fb923c';
-
+const ForearmBridge = memo(function ForearmBridge({
+  side,
+  mats,
+  forearmRef,
+  wristbandRef,
+}: ForearmBridgeProps) {
   return (
     <group>
       <group ref={forearmRef}>
-        {/* Tapered dark athletic sleeve centered along local +Y (unit length 1, scaled dynamically) */}
-        <mesh castShadow>
-          <cylinderGeometry args={[0.032, 0.044, 1, 16]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.78} />
+        <mesh material={mats.sleeve}>
+          <cylinderGeometry args={[0.032, 0.044, 1, 12]} />
         </mesh>
       </group>
-      {/* Snug athletic wristband seated directly on the wrist joint */}
-      <mesh ref={wristbandRef} castShadow>
-        <cylinderGeometry args={[0.035, 0.036, 0.046, 18]} />
-        <meshStandardMaterial
-          color={accent}
-          emissive={accent}
-          emissiveIntensity={0.22}
-          roughness={0.48}
-        />
+      <mesh ref={wristbandRef} material={side === 'Left' ? mats.leftBand : mats.rightBand}>
+        <cylinderGeometry args={[0.035, 0.036, 0.046, 14]} />
       </mesh>
     </group>
   );
-}
+});
 
 // Scratch math objects reused every frame to keep 60fps completely allocation-free
 const _zAxis = new THREE.Vector3();
@@ -210,6 +199,7 @@ const _guardHandPos = new THREE.Vector3();
 const _downPalmQuat = new THREE.Quaternion();
 const _guardQuat = new THREE.Quaternion();
 const _followThroughQuat = new THREE.Quaternion();
+const _guideReleaseQuat = new THREE.Quaternion();
 const _aimTiltQuat = new THREE.Quaternion();
 const _leftSurfDir = new THREE.Vector3();
 const _rightSurfDir = new THREE.Vector3();
@@ -227,7 +217,6 @@ function computeTangentHandTransform(
 ) {
   outPos.copy(ballCenter).addScaledVector(surfaceDir, radiusOffset);
 
-  // +Z points strictly INTO the center of the basketball
   _zAxis.copy(surfaceDir).negate().normalize();
   _xAxis.crossVectors(upHint, _zAxis).normalize();
   _yAxis.crossVectors(_zAxis, _xAxis).normalize();
@@ -236,11 +225,44 @@ function computeTangentHandTransform(
   outQuat.setFromRotationMatrix(_rotMat);
 }
 
-export function VirtualHands({
+export const VirtualHands = memo(function VirtualHands({
   latestFrameRef,
   gestureOutputRef,
   dribbleStateRef,
 }: VirtualHandsProps) {
+  const mats = useMemo<SharedHandMaterials>(
+    () => ({
+      skinMain: new THREE.MeshStandardMaterial({ color: '#d9a47e', roughness: 0.6 }),
+      skinJoint: new THREE.MeshStandardMaterial({ color: '#cf9770', roughness: 0.62 }),
+      skinShade: new THREE.MeshStandardMaterial({ color: '#c68d66', roughness: 0.62 }),
+      sleeve: new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.78 }),
+      leftBand: new THREE.MeshStandardMaterial({
+        color: '#38bdf8',
+        emissive: '#38bdf8',
+        emissiveIntensity: 0.22,
+        roughness: 0.48,
+      }),
+      rightBand: new THREE.MeshStandardMaterial({
+        color: '#fb923c',
+        emissive: '#fb923c',
+        emissiveIntensity: 0.22,
+        roughness: 0.48,
+      }),
+    }),
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      mats.skinMain.dispose();
+      mats.skinJoint.dispose();
+      mats.skinShade.dispose();
+      mats.sleeve.dispose();
+      mats.leftBand.dispose();
+      mats.rightBand.dispose();
+    };
+  }, [mats]);
+
   const leftHandRef = useRef<THREE.Group | null>(null);
   const rightHandRef = useRef<THREE.Group | null>(null);
   const leftWristRef = useRef<THREE.Group | null>(null);
@@ -256,14 +278,15 @@ export function VirtualHands({
   const rightBandRef = useRef<THREE.Mesh | null>(null);
 
   const leftPos = useRef(new THREE.Vector3(-0.13, COURT.HOLD_BASE_POS.y, COURT.HOLD_BASE_POS.z));
-  const rightPos = useRef(new THREE.Vector3(0.11, COURT.HOLD_BASE_POS.y - 0.04, COURT.HOLD_BASE_POS.z + 0.05));
+  const rightPos = useRef(
+    new THREE.Vector3(0.05, COURT.HOLD_BASE_POS.y - 0.1, COURT.HOLD_BASE_POS.z + 0.06),
+  );
   const leftQuat = useRef(new THREE.Quaternion());
   const rightQuat = useRef(new THREE.Quaternion());
   const followThroughBlend = useRef(0);
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
-    const lerpRate = 1 - Math.exp(-dt * 18);
     const frame = latestFrameRef.current;
     const gesture = gestureOutputRef.current;
     const dribble = dribbleStateRef.current;
@@ -272,28 +295,36 @@ export function VirtualHands({
     const isFollowThrough =
       !dribble.active &&
       (gesture.state === 'SHOOTING' ||
-        (gesture.state === 'COOLDOWN' && gesture.cooldownProgress < 0.58));
+        (gesture.state === 'COOLDOWN' && gesture.cooldownProgress < 0.68));
 
+    // Snappy explosive wrist snap on release (dt*26), smooth relaxed recovery afterward (dt*7.5)
+    const blendRate = isFollowThrough ? 26 : 7.5;
     followThroughBlend.current +=
-      ((isFollowThrough ? 1 : 0) - followThroughBlend.current) * (1 - Math.exp(-dt * 14));
+      ((isFollowThrough ? 1 : 0) - followThroughBlend.current) * (1 - Math.exp(-dt * blendRate));
 
+    const lerpRate = 1 - Math.exp(-dt * (isFollowThrough ? 22 : 16));
     const ft = followThroughBlend.current;
     const rightIsShooter = gesture.shootingSide === 'Right';
-    const leftFt = rightIsShooter ? ft * 0.42 : ft;
-    const rightFt = rightIsShooter ? ft : ft * 0.42;
+    const leftFt = rightIsShooter ? ft * 0.48 : ft;
+    const rightFt = rightIsShooter ? ft : ft * 0.48;
+    const liveSnap = gesture.wristSnapProgress ?? 0;
 
-    const idleBob = !frame?.left && !frame?.right ? Math.sin(performance.now() * 0.0025) * 0.006 : 0;
+    const idleBob =
+      !frame?.left && !frame?.right ? Math.sin(performance.now() * 0.0025) * 0.006 : 0;
     _ballCenter.set(center.x, center.y + idleBob, center.z);
 
     let yTilt = 0;
     if (frame?.left && frame?.right && !isFollowThrough) {
-      yTilt = THREE.MathUtils.clamp((frame.right.palmCenter.y - frame.left.palmCenter.y) * 0.9, -0.25, 0.25);
+      yTilt = THREE.MathUtils.clamp(
+        (frame.right.palmCenter.y - frame.left.palmCenter.y) * 0.75,
+        -0.22,
+        0.22,
+      );
     }
 
     if (dribble.active) {
       const isRightDribble = dribble.side === 'Right';
-      const bounceWave = Math.sin(dribble.phase * Math.PI); // 0 at floor, 1 at cushioned apex
-      // Smooth continuous palm follow-down & cushion-up rhythm (no abrupt hover clamp!)
+      const bounceWave = Math.sin(dribble.phase * Math.PI);
       const handRideY = 1.22 + bounceWave * 0.36;
       const pushTilt = (1 - bounceWave) * 0.28;
 
@@ -317,25 +348,28 @@ export function VirtualHands({
         _targetRightQuat.copy(_guardQuat);
       }
     } else {
+      // Authentic "ngeker" basketball shooting pocket:
+      // Shooting hand sits cleanly UNDER & BEHIND the ball cradling its weight;
+      // Guide hand rests flat and lightly on the side wall with fingertips pointing upward.
       if (rightIsShooter) {
-        _leftSurfDir.set(-0.94, 0.02 + yTilt * 0.4, 0.34).normalize();
-        _rightSurfDir.set(0.76, -0.32 - yTilt * 0.4, 0.56).normalize();
-        _leftUpHint.set(0.12, 0.97, -0.22).normalize();
-        _rightUpHint.set(-0.18, 0.92, -0.35).normalize();
+        _leftSurfDir.set(-0.96, 0.06 + yTilt * 0.35, 0.26).normalize();
+        _rightSurfDir.set(0.34, -0.74 - yTilt * 0.25, 0.58).normalize();
+        _leftUpHint.set(0.08, 0.98, -0.18).normalize();
+        _rightUpHint.set(-0.14, 0.82, -0.56).normalize();
       } else {
-        _leftSurfDir.set(-0.76, -0.32 + yTilt * 0.4, 0.56).normalize();
-        _rightSurfDir.set(0.94, 0.02 - yTilt * 0.4, 0.34).normalize();
-        _leftUpHint.set(0.18, 0.92, -0.35).normalize();
-        _rightUpHint.set(-0.12, 0.97, -0.22).normalize();
+        _leftSurfDir.set(-0.34, -0.74 + yTilt * 0.25, 0.58).normalize();
+        _rightSurfDir.set(0.96, 0.06 - yTilt * 0.35, 0.26).normalize();
+        _leftUpHint.set(0.14, 0.82, -0.56).normalize();
+        _rightUpHint.set(-0.08, 0.98, -0.18).normalize();
       }
 
-      const surfaceRadius = COURT.BALL_RADIUS + 0.017;
+      const surfaceRadius = COURT.BALL_RADIUS + 0.016;
 
       computeTangentHandTransform(
         _ballCenter,
         _leftSurfDir,
         _leftUpHint,
-        surfaceRadius + leftFt * 0.06,
+        surfaceRadius + leftFt * 0.08,
         _targetLeftPos,
         _targetLeftQuat,
       );
@@ -349,24 +383,40 @@ export function VirtualHands({
       );
 
       if (ft > 0.001) {
-        _targetLeftPos.x -= rightIsShooter ? ft * 0.07 : -ft * 0.04;
-        _targetLeftPos.y += leftFt * 0.26;
-        _targetLeftPos.z -= leftFt * 0.2;
-
-        _targetRightPos.x += rightIsShooter ? -ft * 0.05 : ft * 0.07;
-        _targetRightPos.y += rightFt * 0.29;
-        _targetRightPos.z -= rightFt * 0.23;
-
-        _tmpEuler.set(0.35, Math.PI, 0);
-        _followThroughQuat.setFromEuler(_tmpEuler);
+        // Athletic extension + gooseneck wrist snap on shooting arm; guide hand peels cleanly aside!
         if (rightIsShooter) {
-          _targetRightQuat.slerp(_followThroughQuat, rightFt * 0.85);
+          _targetRightPos.x += -ft * 0.04;
+          _targetRightPos.y += rightFt * 0.35;
+          _targetRightPos.z -= rightFt * 0.26;
+
+          _targetLeftPos.x -= ft * 0.095;
+          _targetLeftPos.y += leftFt * 0.21;
+          _targetLeftPos.z -= leftFt * 0.14;
         } else {
-          _targetLeftQuat.slerp(_followThroughQuat, leftFt * 0.85);
+          _targetLeftPos.x += ft * 0.04;
+          _targetLeftPos.y += leftFt * 0.35;
+          _targetLeftPos.z -= leftFt * 0.26;
+
+          _targetRightPos.x += ft * 0.095;
+          _targetRightPos.y += rightFt * 0.21;
+          _targetRightPos.z -= rightFt * 0.14;
+        }
+
+        _tmpEuler.set(0.42, Math.PI, 0);
+        _followThroughQuat.setFromEuler(_tmpEuler);
+        _tmpEuler.set(0.08, rightIsShooter ? 1.35 : -1.35, rightIsShooter ? 0.18 : -0.18);
+        _guideReleaseQuat.setFromEuler(_tmpEuler);
+
+        if (rightIsShooter) {
+          _targetRightQuat.slerp(_followThroughQuat, rightFt * 0.92);
+          _targetLeftQuat.slerp(_guideReleaseQuat, leftFt * 0.72);
+        } else {
+          _targetLeftQuat.slerp(_followThroughQuat, leftFt * 0.92);
+          _targetRightQuat.slerp(_guideReleaseQuat, rightFt * 0.72);
         }
       }
 
-      _aimTiltQuat.setFromAxisAngle(_upY, -gesture.aimOffset.x * 0.16);
+      _aimTiltQuat.setFromAxisAngle(_upY, -gesture.aimOffset.x * 0.14);
       _targetLeftQuat.premultiply(_aimTiltQuat);
       _targetRightQuat.premultiply(_aimTiltQuat);
     }
@@ -395,29 +445,33 @@ export function VirtualHands({
       handGroup.quaternion.copy(quat);
 
       if (wristPivot) {
-        // POSITIVE rotation.x flexes the wrist INWARD toward the palm (authentic basketball gooseneck!)
-        wristPivot.rotation.x = handFt * (isShooter ? 1.05 : 0.22);
+        if (isShooter) {
+          // Cocked back cleanly while aiming (-0.20 rad), snapping crisply into full gooseneck (+1.28 rad) on flick!
+          const preSnap = -0.2 + liveSnap * 0.65;
+          wristPivot.rotation.x = preSnap * (1 - handFt) + 1.28 * handFt;
+        } else {
+          // Guide hand stays straight & open on peel-away
+          wristPivot.rotation.x = handFt * 0.12;
+        }
       }
 
-      // POSITIVE rotation.x curls fingers INWARD (+Z) to hug the basketball naturally!
       const openness = tracked ? tracked.openness : 0.55;
-      const gripCurl = 0.28 + (1 - openness) * 0.22; // ~0.28..0.50 rad inward around ball
-      const curl = gripCurl * (1 - handFt) + 0.16 * handFt;
+      const gripCurl = isShooter ? 0.24 + (1 - openness) * 0.2 : 0.18 + (1 - openness) * 0.18;
+      const releaseCurl = isShooter ? 0.22 : 0.06; // Guide hand fingers splay open flat like Photo 2!
+      const curl = gripCurl * (1 - handFt) + releaseCurl * handFt;
 
       for (let i = 0; i < fingers.length; i++) {
         const f = fingers[i];
         if (f) {
-          f.rotation.x = curl + i * 0.025;
+          f.rotation.x = curl + i * 0.022;
         }
       }
       if (thumb) {
-        thumb.rotation.x = 0.34 * (1 - handFt) + 0.12 * handFt;
+        thumb.rotation.x = 0.3 * (1 - handFt) + (isShooter ? 0.14 : 0.04) * handFt;
       }
 
-      // Compute exact world position of the wrist joint (0, -0.048, 0 in hand local space)
       _wristWorld.set(0, -0.048, 0).applyQuaternion(quat).add(pos);
 
-      // Anchor player's elbow cleanly below & outside the first-person camera
       _elbowWorld.set(
         center.x * 0.45 + (isLeft ? -0.34 : 0.34),
         1.06,
@@ -430,7 +484,6 @@ export function VirtualHands({
       _armQuat.setFromUnitVectors(_upY, _armDir);
 
       if (forearm) {
-        // Place forearm cylinder spanning from elbow right up to wristband
         const sleeveLen = Math.max(0.12, armLen - 0.025);
         _armMid.copy(_elbowWorld).addScaledVector(_armDir, sleeveLen * 0.5);
         forearm.position.copy(_armMid);
@@ -439,7 +492,6 @@ export function VirtualHands({
       }
 
       if (band) {
-        // Seat athletic wristband flush right at the wrist joint along the forearm axis
         band.position.copy(_wristWorld).addScaledVector(_armDir, -0.026);
         band.quaternion.copy(_armQuat);
       }
@@ -480,21 +532,28 @@ export function VirtualHands({
     <group>
       <SculptedHandMesh
         side="Left"
+        mats={mats}
         handGroupRef={leftHandRef}
         wristPivotRef={leftWristRef}
         fingerRefs={leftFingersRef}
         thumbRef={leftThumbRef}
       />
-      <ForearmBridge side="Left" forearmRef={leftForearmRef} wristbandRef={leftBandRef} />
+      <ForearmBridge side="Left" mats={mats} forearmRef={leftForearmRef} wristbandRef={leftBandRef} />
 
       <SculptedHandMesh
         side="Right"
+        mats={mats}
         handGroupRef={rightHandRef}
         wristPivotRef={rightWristRef}
         fingerRefs={rightFingersRef}
         thumbRef={rightThumbRef}
       />
-      <ForearmBridge side="Right" forearmRef={rightForearmRef} wristbandRef={rightBandRef} />
+      <ForearmBridge
+        side="Right"
+        mats={mats}
+        forearmRef={rightForearmRef}
+        wristbandRef={rightBandRef}
+      />
     </group>
   );
-}
+});

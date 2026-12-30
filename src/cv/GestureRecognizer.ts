@@ -22,6 +22,7 @@ interface MotionSample {
   shooterY: number | null;
   shooterScale: number | null;
   shooterOpenness: number | null;
+  shooterFingerUp: number | null;
   timestampMs: number;
 }
 
@@ -243,6 +244,56 @@ function measureFingerFlick(
   }
   const gain = newest - minOpen;
   return gain > 0.1 ? clamp((gain - 0.1) * 2.2, 0, 1) : 0;
+}
+
+/**
+ * Measures authentic gooseneck basketball wrist flick from landmark finger elevation:
+ * - Cocked aiming pose ("ngeker"): fingerUpRatio stays high (+0.5..+1.3), snapDrop ~ 0 even if moving hands up/down!
+ * - Gooseneck release flick: fingertips pitch forward & down sharply, creating a clear snapDrop & snapVel.
+ */
+function measureWristSnap(samples: MotionSample[]): {
+  hasPosture: boolean;
+  snapDrop: number;
+  snapVel: number;
+  peakFingerUp: number;
+  currentFingerUp: number;
+} {
+  const valid: Array<{ v: number; ts: number }> = [];
+  for (const s of samples) {
+    if (s.shooterFingerUp !== null) {
+      valid.push({ v: s.shooterFingerUp, ts: s.timestampMs });
+    }
+  }
+  if (valid.length === 0) {
+    return { hasPosture: false, snapDrop: 0, snapVel: 0, peakFingerUp: 0, currentFingerUp: 0 };
+  }
+  if (valid.length < 2) {
+    const cur = valid[0].v;
+    return { hasPosture: true, snapDrop: 0, snapVel: 0, peakFingerUp: cur, currentFingerUp: cur };
+  }
+
+  const newest = valid[valid.length - 1];
+  let peakVal = valid[0].v;
+  let peakTs = valid[0].ts;
+  for (const pt of valid) {
+    // Anchor to the LAST high cocked frame right before the wrist breaks downward
+    if (pt.v >= peakVal - 0.03) {
+      peakVal = Math.max(peakVal, pt.v);
+      peakTs = pt.ts;
+    }
+  }
+
+  const snapDrop = Math.max(0, peakVal - newest.v);
+  const dtSec = Math.max(0.032, (newest.ts - peakTs) / 1000);
+  const snapVel = snapDrop > 0 ? snapDrop / dtSec : 0;
+
+  return {
+    hasPosture: true,
+    snapDrop,
+    snapVel,
+    peakFingerUp: peakVal,
+    currentFingerUp: newest.v,
+  };
 }
 
 export class GestureRecognizer {
@@ -492,6 +543,10 @@ export class GestureRecognizer {
         shooterY: shooter ? shooter.palmCenter.y : null,
         shooterScale: shooter ? shooter.scale : null,
         shooterOpenness: shooter ? shooter.openness : null,
+        shooterFingerUp:
+          shooter && typeof shooter.fingerUpRatio === 'number'
+            ? shooter.fingerUpRatio
+            : null,
         timestampMs: nowMs,
       });
     }
@@ -543,14 +598,22 @@ export class GestureRecognizer {
       baselineScale,
     );
     const shooterFlick = measureFingerFlick(this.samples, (s) => s.shooterOpenness);
+    const wristSnap = measureWristSnap(this.samples);
 
     upwardVelocity = Math.max(midStroke.upVel, shooterStroke.upVel * 0.94);
     const bestUpDisp = Math.max(midStroke.upDisp, shooterStroke.upDisp * 0.92);
     forwardPushVelocity = Math.max(midPush, shooterPush * 0.92);
 
+    const snapBoost = wristSnap.hasPosture ? clamp(wristSnap.snapVel * 0.24, 0, 0.95) : 0;
     const rawShotDrive =
-      upwardVelocity + forwardPushVelocity * 0.52 + shooterFlick * 0.32;
+      upwardVelocity * (wristSnap.hasPosture ? 0.86 : 1.0) +
+      forwardPushVelocity * 0.48 +
+      snapBoost +
+      shooterFlick * 0.26;
     const effectiveShotDrive = rawShotDrive * settings.shotSensitivity;
+    const wristSnapProgress = wristSnap.hasPosture
+      ? clamp((0.65 - wristSnap.currentFingerUp) / 0.85, 0, 1)
+      : 0;
 
     // Aim-Lock: update horizontal aim ONLY when both hands are present and NOT in a rapid release burst!
     // This completely prevents late-stroke arm drift or guide-hand release from making shots crooked.
@@ -621,25 +684,51 @@ export class GestureRecognizer {
       this.state = isActivelyAiming ? 'AIMING' : 'HOLDING';
     }
 
-    // 3. Detect authentic basketball shot release — MUST involve settled hold + Shooting Hand motion,
-    //    and capture true peak upward velocity (up to 75ms) so strong strokes never fire prematurely as TOO SOFT.
+    // 3. Detect authentic basketball shot release:
+    //    - With real landmark posture: REQUIRE a genuine gooseneck wrist snap (Photo 1 -> Photo 2)
+    //      so merely bouncing/moving hands up and down ("atas bawahin") NEVER accidentally throws!
+    //    - Without landmark posture (synthetic tests): fall back to upward stroke + forward push.
     const shooterIsDriving =
       shooterStroke.upDisp >= 0.03 ||
       (shooterPush * settings.shotSensitivity >= 0.55 && shooterStroke.upDisp >= 0.018);
 
-    const isFullShootingStroke =
+    const isGooseneckWristFlick =
+      wristSnap.hasPosture &&
+      wristSnap.peakFingerUp >= 0.22 &&
+      wristSnap.snapDrop >= 0.26 &&
+      wristSnap.snapVel * settings.shotSensitivity >= 1.45 &&
+      (bestUpDisp >= 0.022 ||
+        upwardVelocity >= 0.22 ||
+        forwardPushVelocity * settings.shotSensitivity >= 0.32 ||
+        aimOffset.y >= 0.12);
+
+    const isHighSetPointPushFlick =
+      wristSnap.hasPosture &&
+      aimOffset.y >= 0.28 &&
+      shooterPush * settings.shotSensitivity >= 0.85 &&
+      shooterFlick >= 0.28 &&
+      wristSnap.snapDrop >= 0.14 &&
+      bestUpDisp >= 0.036;
+
+    const isLegacyUpwardStroke =
+      !wristSnap.hasPosture &&
       shooterIsDriving &&
       effectiveShotDrive >= this.config.shootDriveThreshold &&
       bestUpDisp >= this.config.minStrokeDisplacement;
 
-    const isSetPointPushRelease =
+    const isLegacySetPointPush =
+      !wristSnap.hasPosture &&
       shooterIsDriving &&
       aimOffset.y >= 0.22 &&
       upwardVelocity >= 0.35 &&
       forwardPushVelocity * settings.shotSensitivity >= this.config.setPointPushThreshold &&
       bestUpDisp >= this.config.setPointMinUpDisp;
 
-    const strokeActive = isFullShootingStroke || isSetPointPushRelease;
+    const strokeActive =
+      isGooseneckWristFlick ||
+      isHighSetPointPushFlick ||
+      isLegacyUpwardStroke ||
+      isLegacySetPointPush;
     let shouldRelease = false;
     let releaseDrive = effectiveShotDrive;
     let releaseFlick = shooterFlick;
@@ -701,10 +790,11 @@ export class GestureRecognizer {
       const launchPitchDeg = clamp(58.5 + aimOffset.y * 3.0, 54, 62.5);
       const launchPitchRad = (launchPitchDeg * Math.PI) / 180;
 
+      // Release smoothly right off the virtual fingertips (zero 1-frame teleport jump!)
       const releasePosition: Vec3 = {
         x: handsCenter3D.x,
-        y: Math.max(COURT.HOLD_BASE_POS.y + 0.08, handsCenter3D.y + 0.1),
-        z: handsCenter3D.z - 0.08,
+        y: handsCenter3D.y + 0.02,
+        z: handsCenter3D.z - 0.02,
       };
 
       // Exact geometric horizontal heading straight from releasePosition -> (targetX, HOOP_Z)!
@@ -768,6 +858,7 @@ export class GestureRecognizer {
       lastShotPower: this.lastShotPower,
       upwardVelocity,
       forwardPushVelocity,
+      wristSnapProgress,
       shootingSide: dominantHand,
       cooldownProgress: 0,
       resetProgress: 0,

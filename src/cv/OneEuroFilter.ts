@@ -53,13 +53,14 @@ export class OneEuroFilter {
 }
 
 export class HandFilterBank {
-  // Higher beta on Y lets genuine upward shooting flicks pass with zero damping while calm aiming stays rock-steady
+  // Higher beta on Y & fingerUp lets genuine upward flicks & wrist snaps pass with zero damping while calm aiming stays rock-steady
   private readonly palmX = new OneEuroFilter(1.5, 0.55);
   private readonly palmY = new OneEuroFilter(1.8, 1.65);
   private readonly wristX = new OneEuroFilter(1.4, 0.55);
   private readonly wristY = new OneEuroFilter(1.8, 1.65);
   private readonly scale = new OneEuroFilter(1.2, 0.25);
   private readonly openness = new OneEuroFilter(1.8, 0.45);
+  private readonly fingerUp = new OneEuroFilter(2.2, 2.2);
 
   public filterMetrics(
     palmX: number,
@@ -68,6 +69,7 @@ export class HandFilterBank {
     wristY: number,
     scale: number,
     openness: number,
+    fingerUpRatio: number,
     timestampMs: number,
   ) {
     const t = timestampMs / 1000;
@@ -82,6 +84,7 @@ export class HandFilterBank {
       },
       scale: this.scale.filter(scale, t),
       openness: this.openness.filter(openness, t),
+      fingerUpRatio: this.fingerUp.filter(fingerUpRatio, t),
     };
   }
 
@@ -92,5 +95,6 @@ export class HandFilterBank {
     this.wristY.reset();
     this.scale.reset();
     this.openness.reset();
+    this.fingerUp.reset();
   }
 }

@@ -32,6 +32,7 @@ interface GameHUDProps {
   bodyTracked: boolean;
   uiFrame: HandTrackingFrame | null;
   latestFrameRef: React.MutableRefObject<HandTrackingFrame | null>;
+  ballInFlightRef: React.MutableRefObject<boolean>;
   calibration: CalibrationProfile;
   webcamStatus: WebcamStatus;
   trackerStatus: TrackerStatus;
@@ -67,7 +68,7 @@ function formatGestureStatus(
           label:
             powerMode === 'charge'
               ? 'RIM LOCKED • FLICK ON GREEN'
-              : 'RIM LOCKED • PUSH UP TO SHOOT',
+              : 'RIM LOCKED • FLICK WRIST TO SHOOT',
           tone: 'border-emerald-400/45 bg-emerald-950/75 text-emerald-200',
         };
       }
@@ -109,6 +110,7 @@ export function GameHUD({
   bodyTracked,
   uiFrame,
   latestFrameRef,
+  ballInFlightRef,
   calibration,
   webcamStatus,
   trackerStatus,
@@ -389,6 +391,7 @@ export function GameHUD({
         >
           <HandTrackerPreview
             latestFrameRef={latestFrameRef}
+            pauseRedrawRef={ballInFlightRef}
             calibration={calibration}
             gestureState={telemetry.gestureState}
             upwardVelocity={telemetry.upwardVelocity}

@@ -41,6 +41,7 @@ interface HoopVisionCanvasProps {
   gyroRef: React.MutableRefObject<GyroOrientation>;
   bodyPoseRef: React.MutableRefObject<BodyGyroPose>;
   latestFrameRef: React.MutableRefObject<HandTrackingFrame | null>;
+  ballInFlightOutRef?: React.MutableRefObject<boolean>;
   calibrationManager: CalibrationManager;
   soundEngine: SoundEngine;
   onShotLaunched: (
@@ -83,6 +84,7 @@ interface CameraRigProps {
   bodyPoseRef: React.MutableRefObject<BodyGyroPose>;
   gestureOutputRef: React.MutableRefObject<GestureOutput>;
   ballFlightRef: React.MutableRefObject<{ inFlight: boolean; x: number; y: number }>;
+  releaseKickRef: React.MutableRefObject<number>;
   gamePhase: GamePhase;
 }
 
@@ -106,6 +108,7 @@ function FirstPersonCameraRig({
   bodyPoseRef,
   gestureOutputRef,
   ballFlightRef,
+  releaseKickRef,
   gamePhase,
 }: CameraRigProps) {
   const { camera } = useThree();
@@ -161,14 +164,23 @@ function FirstPersonCameraRig({
     const bodyOffsetY = body.heightY * 0.24 * gb;
     const bodyOffsetZ = -body.leanZ * 0.24 * gb;
 
-    // Natural eye-follow tilt up toward the high rainbow arc of the basketball in flight
+    // Subtle athletic release lift spring + eye-follow tilt up toward the ball's rainbow arc
+    if (releaseKickRef.current > 0.0005) {
+      releaseKickRef.current *= Math.exp(-dt * 6.5);
+    } else {
+      releaseKickRef.current = 0;
+    }
+    const releaseLiftY = releaseKickRef.current * 0.032;
+    const releasePitchKick = releaseKickRef.current * 0.022;
+
     const ballFollowPitch =
-      gyroEnabled && ball.inFlight
-        ? THREE.MathUtils.clamp((ball.y - 2.3) * 0.055, 0, 0.14)
+      ball.inFlight
+        ? THREE.MathUtils.clamp((ball.y - 2.15) * 0.06, 0, 0.16)
         : 0;
 
     const targetYaw = (body.turnYawRad + g.yaw) * gb;
-    const targetPitch = (body.lookPitchRad + g.pitch) * gb + focusPitchLift + ballFollowPitch;
+    const targetPitch =
+      (body.lookPitchRad + g.pitch) * gb + focusPitchLift + ballFollowPitch + releasePitchKick;
     const targetRoll = (body.tiltRollRad + g.roll) * gb;
 
     smoothedYaw.current += (targetYaw - smoothedYaw.current) * lerp;
@@ -177,7 +189,7 @@ function FirstPersonCameraRig({
 
     _camTargetPos.set(
       COURT.CAMERA_POS.x + menuDriftX + bodyOffsetX,
-      COURT.CAMERA_POS.y + breatheY + bodyOffsetY,
+      COURT.CAMERA_POS.y + breatheY + bodyOffsetY + releaseLiftY,
       COURT.CAMERA_POS.z + bodyOffsetZ + focusZPush,
     );
     smoothedPos.current.lerp(_camTargetPos, lerp);
@@ -216,6 +228,7 @@ function SimulationScene({
   gyroRef,
   bodyPoseRef,
   latestFrameRef,
+  ballInFlightOutRef,
   calibrationManager,
   soundEngine,
   onShotLaunched,
@@ -280,8 +293,23 @@ function SimulationScene({
   const activeShotPowerRef = useRef(0.5);
   const activeShotQualityRef = useRef(0);
   const activeShotGreenRef = useRef(false);
+  const releaseKickRef = useRef(0);
+  const catchReturnRef = useRef<{
+    active: boolean;
+    progress: number;
+    fromX: number;
+    fromY: number;
+    fromZ: number;
+  }>({
+    active: false,
+    progress: 1,
+    fromX: 0,
+    fromY: COURT.HOLD_BASE_POS.y,
+    fromZ: COURT.HOLD_BASE_POS.z,
+  });
   const greenEffectRef = useRef<GreenEffectState>({
     active: false,
+    isGreen: false,
     shotId: -1,
     quality: 0,
     startTimeMs: 0,
@@ -306,7 +334,10 @@ function SimulationScene({
     resolvedAtMsRef.current = 0;
     timerAccumRef.current = 0;
     greenEffectRef.current.active = false;
-  }, [roundNonce]);
+    catchReturnRef.current.active = false;
+    releaseKickRef.current = 0;
+    if (ballInFlightOutRef) ballInFlightOutRef.current = false;
+  }, [roundNonce, ballInFlightOutRef]);
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -350,24 +381,26 @@ function SimulationScene({
       activeShotQualityRef.current = quality;
       activeShotGreenRef.current = isGreen;
       swishPlayedShotIdRef.current = -1;
+      catchReturnRef.current.active = false;
+      releaseKickRef.current = 0.7 + shot.powerNormalized * 0.5;
 
+      // Every thrown shot gets a smooth tapered slipstream ribbon; Green Releases ignite emerald + burst!
+      greenEffectRef.current = {
+        active: true,
+        isGreen,
+        shotId: shot.shotId,
+        quality,
+        startTimeMs: nowMs,
+        originX: shot.releasePosition.x,
+        originY: shot.releasePosition.y,
+        originZ: shot.releasePosition.z - 0.06,
+        ballInFlight: true,
+        ballX: shot.releasePosition.x,
+        ballY: shot.releasePosition.y,
+        ballZ: shot.releasePosition.z,
+      };
       if (isGreen) {
-        greenEffectRef.current = {
-          active: true,
-          shotId: shot.shotId,
-          quality,
-          startTimeMs: nowMs,
-          originX: shot.releasePosition.x,
-          originY: shot.releasePosition.y,
-          originZ: shot.releasePosition.z - 0.08,
-          ballInFlight: true,
-          ballX: shot.releasePosition.x,
-          ballY: shot.releasePosition.y,
-          ballZ: shot.releasePosition.z,
-        };
         soundEngine.playGreenRelease(quality);
-      } else {
-        greenEffectRef.current.active = false;
       }
 
       soundEngine.playRelease(shot.powerNormalized);
@@ -441,6 +474,14 @@ function SimulationScene({
           gOut.state === 'AIMING' ||
           gOut.state === 'WAITING_FOR_HANDS')
       ) {
+        // Start smooth 220ms rebound-pass return arc back into the player's hands (no 1-frame snap!)
+        catchReturnRef.current = {
+          active: true,
+          progress: 0,
+          fromX: currentBody.position.x,
+          fromY: currentBody.position.y,
+          fromZ: currentBody.position.z,
+        };
         physics.holdAt(gOut.handsCenter3D);
         waitingForBallResolutionRef.current = false;
         soundEngine.playCatch();
@@ -498,14 +539,35 @@ function SimulationScene({
     ballFlightRef.current.inFlight = finalBody.isInFlight;
     ballFlightRef.current.x = finalBody.position.x;
     ballFlightRef.current.y = finalBody.position.y;
+    if (ballInFlightOutRef) {
+      // Pause heavy CV inference during flight until the ball finishes its arc & returns
+      ballInFlightOutRef.current = finalBody.isInFlight;
+    }
     greenEffectRef.current.ballInFlight = finalBody.isInFlight;
     greenEffectRef.current.ballX = finalBody.position.x;
     greenEffectRef.current.ballY = finalBody.position.y;
     greenEffectRef.current.ballZ = finalBody.position.z;
 
+    let renderX = finalBody.position.x;
+    let renderY = finalBody.position.y;
+    let renderZ = finalBody.position.z;
+
+    const cr = catchReturnRef.current;
+    if (cr.active && !finalBody.isInFlight) {
+      cr.progress = Math.min(1, cr.progress + dt / 0.22);
+      const ease = 1 - Math.pow(1 - cr.progress, 3);
+      renderX = cr.fromX + (finalBody.position.x - cr.fromX) * ease;
+      renderY =
+        cr.fromY + (finalBody.position.y - cr.fromY) * ease + Math.sin(cr.progress * Math.PI) * 0.24;
+      renderZ = cr.fromZ + (finalBody.position.z - cr.fromZ) * ease;
+      if (cr.progress >= 1) {
+        cr.active = false;
+      }
+    }
+
     const mesh = ballMeshRef.current;
     if (mesh) {
-      mesh.position.set(finalBody.position.x, finalBody.position.y, finalBody.position.z);
+      mesh.position.set(renderX, renderY, renderZ);
       mesh.quaternion.set(
         finalBody.quaternion.x,
         finalBody.quaternion.y,
@@ -517,9 +579,9 @@ function SimulationScene({
     // Lightweight dynamic floor contact shadow under the basketball (replaces full-scene shadow pass!)
     const shadow = ballShadowRef.current;
     if (shadow) {
-      const h = Math.max(0, finalBody.position.y - COURT.BALL_RADIUS);
+      const h = Math.max(0, renderY - COURT.BALL_RADIUS);
       const scale = 1 + h * 0.45;
-      shadow.position.set(finalBody.position.x, 0.009, finalBody.position.z);
+      shadow.position.set(renderX, 0.009, renderZ);
       shadow.scale.set(scale, scale, 1);
       const mat = shadow.material as THREE.MeshBasicMaterial;
       mat.opacity = THREE.MathUtils.clamp(0.46 / (1 + h * 0.65), 0.06, 0.46);
@@ -568,6 +630,7 @@ function SimulationScene({
         bodyPoseRef={bodyPoseRef}
         gestureOutputRef={gestureOutputRef}
         ballFlightRef={ballFlightRef}
+        releaseKickRef={releaseKickRef}
         gamePhase={gamePhase}
       />
       <CourtScene />

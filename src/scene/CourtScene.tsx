@@ -101,22 +101,13 @@ export const CourtScene = memo(function CourtScene() {
         />
       </Environment>
 
-      {/* Lean 3-light studio-grade arena rig (warm pools + cool shadows, minimal fragment overhead) */}
-      <hemisphereLight args={['#fff4e4', '#1d2b40', 0.92]} />
+      {/* Ultra-lean 2-light + baked HDR IBL arena rig (removes expensive per-pixel spotLight cone math) */}
+      <hemisphereLight args={['#fff5e8', '#1e2c42', 1.05]} />
 
       <directionalLight
-        position={[5.2, 14.5, 7.2]}
-        intensity={2.45}
-        color="#fff6e8"
-      />
-
-      <spotLight
-        position={[0, 12.6, 3.2]}
-        angle={0.5}
-        penumbra={0.68}
-        intensity={3.0}
-        color="#ffecd2"
-        castShadow={false}
+        position={[4.2, 14.5, 6.4]}
+        intensity={3.05}
+        color="#fff4e4"
       />
 
       {/* Full-Scale Regulation NBA Hardwood Court Floor (26m x 36m) */}
