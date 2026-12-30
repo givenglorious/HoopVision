@@ -84,8 +84,8 @@ export class WebcamService {
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: 'user',
-            width: { ideal: 320 },
-            height: { ideal: 240 },
+            width: { ideal: 480 },
+            height: { ideal: 360 },
             frameRate: { ideal: 30, max: 30 },
           },
           audio: false,

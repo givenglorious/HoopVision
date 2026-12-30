@@ -86,23 +86,28 @@ export function useHandTracking(
     let lastHeadRunMs = 0;
     let zeroHandsSinceMs = 0;
     let wasPaused = false;
+    let resumeGraceFrames = 0;
 
     const tick = (nowMs: number) => {
-      // Skip heavy main-thread MediaPipe inference while basketball is flying/orbiting the rim
-      // so ball flight, ribbon arc, rim rattling, and swishes run at a locked silky 60fps!
+      // Skip heavy main-thread MediaPipe inference while basketball is flying/orbiting or returning to hands
+      // so ball flight, rim rattling, swishes, and catch return run at a locked silky 60fps!
       if (pauseDuringFlightRef?.current) {
         wasPaused = true;
+        resumeGraceFrames = 4;
         zeroHandsSinceMs = 0;
         rafRef.current = requestAnimationFrame(tick);
         return;
       }
 
-      // Give 1 clean animation frame right after ball catch before resuming CV (kills catch->dribble hitch!)
+      // Give 4 clean 60fps frames (~65ms) after catch finishes before resuming CV (kills post-shot frame hitch!)
       if (wasPaused) {
+        if (resumeGraceFrames > 0) {
+          resumeGraceFrames -= 1;
+          lastHeadRunMs = nowMs;
+          rafRef.current = requestAnimationFrame(tick);
+          return;
+        }
         wasPaused = false;
-        lastHeadRunMs = nowMs;
-        rafRef.current = requestAnimationFrame(tick);
-        return;
       }
 
       const video = videoRef.current;
@@ -122,14 +127,14 @@ export function useHandTracking(
         }
 
         // Strict mutual exclusion: NEVER run FaceLandmarker on the same frame as HandLandmarker,
-        // and wait 1050ms into 0-hand dribble (after the 850ms hold-to-dribble transition settles!)
+        // and wait 1550ms into 0-hand dribble (synced cleanly with the longer dribble + gyro transition!)
         const allowHeadDetect =
           !frame &&
           gyroEnabledRef.current &&
           handCount === 0 &&
           zeroHandsSinceMs > 0 &&
-          nowMs - zeroHandsSinceMs >= 1050 &&
-          nowMs - lastHeadRunMs >= 160;
+          nowMs - zeroHandsSinceMs >= 1550 &&
+          nowMs - lastHeadRunMs >= 165;
 
         if (allowHeadDetect && bodyTracker && bodyTracker.getIsReady()) {
           lastHeadRunMs = nowMs;

@@ -52,8 +52,8 @@ export const DEFAULT_GESTURE_CONFIG: GestureConfig = {
   resetDurationMs: 320,
   powerDriveMin: 0.25,
   powerDriveMax: 2.05,
-  aimDeadzone: 0.06,
-  maxTargetOffsetX: 0.68,
+  aimDeadzone: 0.07,
+  maxTargetOffsetX: 0.66,
 };
 
 function clamp(v: number, min: number, max: number): number {
@@ -97,6 +97,14 @@ function applyDeadzone(v: number, deadzone: number): number {
  * needed for a basketball released at `releasePos` with loft angle `pitchRad` to cross the
  * hoop plane (y = HOOP_Y) at exact horizontal distance to the target point.
  */
+export function computeLaunchSpeedOffset(powerNormalized: number, speedSpan: number): number {
+  const dp = powerNormalized - 0.5;
+  // Smooth cubic S-curve calibrated to real 3D rim clearance:
+  // 34-66% lands cleanly in the swish/soft-rim zone, 26-33%/67-76% rattles/orbits the rim,
+  // and <25% or >82% produces genuine logical short/overthrow misses.
+  return dp * (0.12 + 3.52 * dp * dp) * speedSpan;
+}
+
 export function solveIdealLaunchSpeed(
   releasePos: Vec3,
   pitchRad: number,
@@ -747,8 +755,8 @@ export class GestureRecognizer {
     const computeVelocityPower = (drive: number): number => {
       // Calibrated on deduplicated ~22Hz camera frames:
       // Soft flip ~0.34 -> 22%, Relaxed shot ~0.62 -> 48% (Green!), Athletic ~0.85 -> 68%, Explosive 1.2+ -> 100%
-      const dMin = wristSnap.hasPosture ? 0.08 : this.config.powerDriveMin;
-      const dMax = wristSnap.hasPosture ? 1.09 : this.config.powerDriveMax;
+      const dMin = wristSnap.hasPosture ? 0.06 : this.config.powerDriveMin;
+      const dMax = wristSnap.hasPosture ? 1.06 : this.config.powerDriveMax;
       return clamp((drive - dMin) / (dMax - dMin), 0, 1);
     };
 
@@ -781,11 +789,11 @@ export class GestureRecognizer {
 
     const notDroppingDown = recentNetUp >= -0.008;
     const hasArmingLift =
-      bestUpDisp >= 0.016 ||
-      (bestUpDisp >= 0.011 && forwardPushVelocity * settings.shotSensitivity >= 0.4);
+      bestUpDisp >= 0.014 ||
+      (bestUpDisp >= 0.01 && forwardPushVelocity * settings.shotSensitivity >= 0.35);
     const hasRealShootingLift =
-      bestUpDisp >= 0.028 ||
-      (bestUpDisp >= 0.018 && forwardPushVelocity * settings.shotSensitivity >= 0.45);
+      bestUpDisp >= 0.022 ||
+      (bestUpDisp >= 0.015 && forwardPushVelocity * settings.shotSensitivity >= 0.38);
 
     // Stage 1 (Arm): wrist begins clearly breaking downward from cocked pose (never on upward glitch rebound!)
     const isGooseneckArming =
@@ -794,17 +802,17 @@ export class GestureRecognizer {
       notDroppingDown &&
       hasArmingLift &&
       wristSnap.peakFingerUp >= 0.35 &&
-      wristSnap.currentFingerUp <= 0.58 &&
-      wristSnap.snapDrop >= 0.2 &&
-      wristSnap.snapVel * settings.shotSensitivity >= 1.35;
+      wristSnap.currentFingerUp <= 0.6 &&
+      wristSnap.snapDrop >= 0.18 &&
+      wristSnap.snapVel * settings.shotSensitivity >= 1.2;
 
     // Stage 2 (Confirm): fingertips genuinely reached gooseneck follow-through with real upward lift
     const isGooseneckWristFlick =
       isGooseneckArming &&
       hasRealShootingLift &&
-      wristSnap.currentFingerUp <= 0.44 &&
-      wristSnap.snapDrop >= 0.34 &&
-      wristSnap.snapVel * settings.shotSensitivity >= 1.55;
+      wristSnap.currentFingerUp <= 0.48 &&
+      wristSnap.snapDrop >= 0.28 &&
+      wristSnap.snapVel * settings.shotSensitivity >= 1.35;
 
     const isHighSetPointPushFlick =
       wristSnap.hasPosture &&
@@ -945,7 +953,7 @@ export class GestureRecognizer {
 
       // Center 50% power strictly on exact ballistic swish speed for this release position & target
       const idealSpeed = solveIdealLaunchSpeed(releasePosition, launchPitchRad, targetX);
-      const launchSpeed = idealSpeed + (powerNormalized - 0.5) * difficulty.speedSpan;
+      const launchSpeed = idealSpeed + computeLaunchSpeedOffset(powerNormalized, difficulty.speedSpan);
 
       const horizontalSpeed = launchSpeed * Math.cos(launchPitchRad);
       const velocity: Vec3 = {

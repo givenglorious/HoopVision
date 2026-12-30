@@ -18,8 +18,8 @@ const CDN_HAND_LANDMARKER_MODEL_URL =
 
 const PALM_INDICES = [0, 5, 9, 13, 17] as const;
 const FINGERTIP_INDICES = [4, 8, 12, 16, 20] as const;
-// Keep a dropped hand alive briefly during momentary 1-3 frame overlap/occlusion
-const DROPOUT_PERSIST_MS = 120;
+// Keep a dropped hand alive briefly during momentary motion-blur / overlap occlusion
+const DROPOUT_PERSIST_MS = 220;
 
 export function computeHandMetrics(
   rawLandmarks: ReadonlyArray<{ x: number; y: number; z: number }>,
@@ -178,9 +178,9 @@ export class HandTracker {
           },
           runningMode: 'VIDEO',
           numHands: 2,
-          minHandDetectionConfidence: 0.45,
-          minHandPresenceConfidence: 0.45,
-          minTrackingConfidence: 0.5,
+          minHandDetectionConfidence: 0.35,
+          minHandPresenceConfidence: 0.35,
+          minTrackingConfidence: 0.4,
         });
 
       try {
@@ -258,12 +258,12 @@ export class HandTracker {
       return null;
     }
     // Self-tuning adaptive cadence:
-    // - While hands are visible: ~20-23Hz (44ms floor, scales gracefully on slower laptops)
-    // - While dribbling with 0 hands visible: ~10Hz (96ms) -> cuts main-thread CV load 60% during dribble!
+    // - While hands are visible: ~24-25Hz (40ms floor, scales gracefully on slower laptops)
+    // - While dribbling with 0 hands visible: ~14-15Hz (68ms) -> snappy hand pickup without spiking CPU!
     const hadHands = Boolean(this.prevLeft || this.prevRight);
     const minGapMs = hadHands
-      ? Math.max(44, Math.min(78, this.lastDetectCostMs * 2.4))
-      : Math.max(96, Math.min(150, this.lastDetectCostMs * 3.4));
+      ? Math.max(40, Math.min(72, this.lastDetectCostMs * 2.2))
+      : Math.max(68, Math.min(120, this.lastDetectCostMs * 3.0));
     if (this.lastFrameTs > 0 && nowMs - this.lastFrameTs < minGapMs) {
       return null;
     }

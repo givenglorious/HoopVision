@@ -96,9 +96,15 @@ export function HandTrackerPreview({
     let lastDrawnFrameTs = -1;
     let lastDrawnHandCount = -1;
     let lastIdleDrawMs = 0;
+    let resumeStaggerUntilMs = 0;
 
     const render = (nowMs: number) => {
       if (pauseRedrawRef?.current) {
+        resumeStaggerUntilMs = nowMs + 140;
+        rafId = requestAnimationFrame(render);
+        return;
+      }
+      if (nowMs < resumeStaggerUntilMs) {
         rafId = requestAnimationFrame(render);
         return;
       }

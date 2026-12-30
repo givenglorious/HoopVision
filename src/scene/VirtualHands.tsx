@@ -6,6 +6,7 @@ import { COURT } from '../physics/constants';
 
 export interface DribbleState {
   active: boolean;
+  blend: number; // 0 -> 1 smooth hold-to-dribble transition blend
   side: 'Left' | 'Right';
   ballX: number;
   ballY: number;
@@ -302,7 +303,9 @@ export const VirtualHands = memo(function VirtualHands({
     followThroughBlend.current +=
       ((isFollowThrough ? 1 : 0) - followThroughBlend.current) * (1 - Math.exp(-dt * blendRate));
 
-    const lerpRate = 1 - Math.exp(-dt * (isFollowThrough ? 22 : 16));
+    const isDribbleEntering = dribble.active && dribble.blend < 0.98;
+    const posSpeed = isFollowThrough ? 22 : isDribbleEntering ? 4.8 : dribble.active ? 9.5 : 14;
+    const lerpRate = 1 - Math.exp(-dt * posSpeed);
     const ft = followThroughBlend.current;
     const rightIsShooter = gesture.shootingSide === 'Right';
     const leftFt = rightIsShooter ? ft * 0.48 : ft;

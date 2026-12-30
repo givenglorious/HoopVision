@@ -20,25 +20,28 @@ export const ArenaScoreboard = memo(function ArenaScoreboard({
 }: ArenaScoreboardProps) {
   const { canvas, texture } = useMemo(() => {
     const c = document.createElement('canvas');
-    c.width = 768;
-    c.height = 224;
+    c.width = 512;
+    c.height = 160;
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 4;
+    t.generateMipmaps = false;
+    t.minFilter = THREE.LinearFilter;
     return { canvas: c, texture: t };
   }, []);
 
   const { clockCanvas, clockTexture } = useMemo(() => {
     const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 128;
+    c.width = 160;
+    c.height = 80;
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
+    t.generateMipmaps = false;
+    t.minFilter = THREE.LinearFilter;
     return { clockCanvas: c, clockTexture: t };
   }, []);
 
   useEffect(() => {
-    // 1. Render main LED Jumbotron display
+    // 1. Render main LED Jumbotron display (non-mipmapped 512x160 = zero GPU stall on score updates)
     const ctx = canvas.getContext('2d')!;
     const w = canvas.width;
     const h = canvas.height;
@@ -48,77 +51,80 @@ export const ArenaScoreboard = memo(function ArenaScoreboard({
 
     // Subtle LED scanline dot matrix
     ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
-    for (let y = 0; y < h; y += 6) {
+    for (let y = 0; y < h; y += 5) {
       ctx.fillRect(0, y, w, 1);
     }
 
     // Top orange broadcast accent bar
     ctx.fillStyle = '#f97316';
-    ctx.fillRect(0, 0, w, 10);
+    ctx.fillRect(0, 0, w, 7);
 
     // Header label
     ctx.fillStyle = '#94a3b8';
-    ctx.font = '800 20px Inter, system-ui, sans-serif';
+    ctx.font = '800 14px Inter, system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('HOOPVISION ARENA • LIVE', w * 0.5, 42);
+    ctx.fillText('HOOPVISION ARENA • LIVE', w * 0.5, 30);
 
     // Divider lines
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(w * 0.33, 62);
-    ctx.lineTo(w * 0.33, h - 22);
-    ctx.moveTo(w * 0.67, 62);
-    ctx.lineTo(w * 0.67, h - 22);
+    ctx.moveTo(w * 0.33, 44);
+    ctx.lineTo(w * 0.33, h - 16);
+    ctx.moveTo(w * 0.67, 44);
+    ctx.lineTo(w * 0.67, h - 16);
     ctx.stroke();
 
     // Left: SCORE
     ctx.fillStyle = '#94a3b8';
-    ctx.font = '700 20px Inter, system-ui, sans-serif';
-    ctx.fillText('SCORE', w * 0.165, 90);
+    ctx.font = '700 14px Inter, system-ui, sans-serif';
+    ctx.fillText('SCORE', w * 0.165, 64);
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '900 84px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(String(score).padStart(2, '0'), w * 0.165, 178);
+    ctx.font = '900 58px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(String(score).padStart(2, '0'), w * 0.165, 128);
 
     // Center: CLOCK
     const urgent = timeSeconds <= 10;
     ctx.fillStyle = urgent ? '#f87171' : '#fb923c';
-    ctx.font = '700 20px Inter, system-ui, sans-serif';
-    ctx.fillText('GAME CLOCK', w * 0.5, 90);
+    ctx.font = '700 14px Inter, system-ui, sans-serif';
+    ctx.fillText('GAME CLOCK', w * 0.5, 64);
     ctx.fillStyle = urgent ? '#ef4444' : '#ff7b29';
-    ctx.font = '900 88px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(`:${String(timeSeconds).padStart(2, '0')}`, w * 0.5, 180);
+    ctx.font = '900 60px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(`:${String(timeSeconds).padStart(2, '0')}`, w * 0.5, 130);
 
     // Right: BEST / STREAK
     ctx.fillStyle = streak >= 2 ? '#34d399' : '#fbbf24';
-    ctx.font = '700 20px Inter, system-ui, sans-serif';
-    ctx.fillText(streak >= 2 ? 'STREAK' : 'BEST', w * 0.835, 90);
+    ctx.font = '700 14px Inter, system-ui, sans-serif';
+    ctx.fillText(streak >= 2 ? 'STREAK' : 'BEST', w * 0.835, 64);
     ctx.fillStyle = streak >= 2 ? '#4ade80' : '#fcd34d';
-    ctx.font = '900 84px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = '900 58px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillText(
       streak >= 2 ? `${streak}x` : String(bestScore).padStart(2, '0'),
       w * 0.835,
-      178,
+      128,
     );
 
     texture.needsUpdate = true;
+  }, [score, bestScore, timeSeconds, streak, canvas, texture]);
 
-    // 2. Render compact red LED shot-clock box right above the backboard
+  useEffect(() => {
+    // 2. Render compact red LED shot-clock box only when the second ticks (not on score changes)
+    const urgent = timeSeconds <= 10;
     const cCtx = clockCanvas.getContext('2d')!;
     cCtx.fillStyle = '#09090b';
-    cCtx.fillRect(0, 0, 256, 128);
+    cCtx.fillRect(0, 0, 160, 80);
     cCtx.strokeStyle = urgent ? '#ef4444' : '#f97316';
-    cCtx.lineWidth = 6;
-    cCtx.strokeRect(5, 5, 246, 118);
+    cCtx.lineWidth = 4;
+    cCtx.strokeRect(3, 3, 154, 74);
 
     cCtx.fillStyle = urgent ? '#ff3b30' : '#ff6b1a';
-    cCtx.font = '900 82px ui-monospace, SFMono-Regular, Menlo, monospace';
+    cCtx.font = '900 52px ui-monospace, SFMono-Regular, Menlo, monospace';
     cCtx.textAlign = 'center';
     cCtx.textBaseline = 'middle';
-    cCtx.fillText(String(timeSeconds).padStart(2, '0'), 128, 68);
+    cCtx.fillText(String(timeSeconds).padStart(2, '0'), 80, 42);
 
     clockTexture.needsUpdate = true;
-  }, [score, bestScore, timeSeconds, streak, canvas, texture, clockCanvas, clockTexture]);
+  }, [timeSeconds, clockCanvas, clockTexture]);
 
   useEffect(() => {
     return () => {

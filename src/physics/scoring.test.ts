@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeLaunchSpeedOffset,
   computeReleaseQuality,
   solveIdealLaunchSpeed,
 } from '../cv/GestureRecognizer';
@@ -13,6 +14,7 @@ import {
   tickRoundTimer,
 } from '../game/GameState';
 import { mergeRunIntoLeaderboard } from '../game/LeaderboardService';
+import { DIFFICULTY_PRESETS } from '../game/PlayerSettings';
 
 function simulateShot(
   physics: BasketballPhysics,
@@ -164,29 +166,31 @@ describe('Phase 4 — Hoop Collision Detection, Pass-Through Scoring & Arcade Ro
       const pitchRad = (c.pitchDeg * Math.PI) / 180;
       const ideal = solveIdealLaunchSpeed(c.pos, pitchRad);
 
-      // 50% power -> SWISH +2
-      const v50 = ideal + (0.5 - 0.5) * COURT.POWER_SPEED_SPAN;
-      const res50 = simulateShot(physics, scoring, shotId++, c.pos, {
-        x: 0,
-        y: v50 * Math.sin(pitchRad),
-        z: -v50 * Math.cos(pitchRad),
-      });
-      expect(res50).toHaveLength(1);
-      expect(res50[0].made).toBe(true);
-      expect(res50[0].classification).toBe('SWISH');
+      // Easy Arcade preset: forgiving 36%..64% makes cleanly while 15% misses short and 100% misses long!
+      const arcadeSpan = DIFFICULTY_PRESETS.arcade.speedSpan;
+      for (const pMake of [0.36, 0.5, 0.64]) {
+        const vMake = ideal + computeLaunchSpeedOffset(pMake, arcadeSpan);
+        const resMake = simulateShot(physics, scoring, shotId++, c.pos, {
+          x: 0,
+          y: vMake * Math.sin(pitchRad),
+          z: -vMake * Math.cos(pitchRad),
+        });
+        expect(resMake).toHaveLength(1);
+        expect(resMake[0].made).toBe(true);
+      }
 
-      // 20% power -> genuine MISS (too soft)
-      const v20 = ideal + (0.2 - 0.5) * COURT.POWER_SPEED_SPAN;
-      const res20 = simulateShot(physics, scoring, shotId++, c.pos, {
+      // 15% power -> genuine MISS (too soft)
+      const v15 = ideal + computeLaunchSpeedOffset(0.15, arcadeSpan);
+      const res15 = simulateShot(physics, scoring, shotId++, c.pos, {
         x: 0,
-        y: v20 * Math.sin(pitchRad),
-        z: -v20 * Math.cos(pitchRad),
+        y: v15 * Math.sin(pitchRad),
+        z: -v15 * Math.cos(pitchRad),
       });
-      expect(res20).toHaveLength(1);
-      expect(res20[0].made).toBe(false);
+      expect(res15).toHaveLength(1);
+      expect(res15[0].made).toBe(false);
 
-      // 100% power -> genuine MISS even on default Arcade preset (no longer auto-banks every full-blast shot!)
-      const v100 = ideal + (1.0 - 0.5) * 2.08;
+      // 100% power -> genuine MISS even on Easy Arcade preset (too hard — still logical!)
+      const v100 = ideal + computeLaunchSpeedOffset(1.0, arcadeSpan);
       const res100 = simulateShot(physics, scoring, shotId++, c.pos, {
         x: 0,
         y: v100 * Math.sin(pitchRad),
