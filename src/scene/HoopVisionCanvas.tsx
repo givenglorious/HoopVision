@@ -361,7 +361,8 @@ function SimulationScene({
     }
 
     const body = physics.getState();
-    const canShootNow = gamePhase === 'playing' && !body.isInFlight;
+    const canShootNow =
+      gamePhase === 'playing' && !body.isInFlight && !catchReturnRef.current.active;
 
     const gOut = recognizer.update(
       latestFrameRef.current,

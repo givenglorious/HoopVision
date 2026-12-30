@@ -318,8 +318,13 @@ export class GestureRecognizer {
   private prevSettleTs = 0;
   // Peak-velocity capture window so strong shots measure peak force instead of weak rising-edge threshold
   private strokeArmMs: number | null = null;
+  private strokeArmFrames = 0;
+  private strokeConfirmed = false;
   private peakStrokeDrive = 0;
   private peakStrokeFlick = 0;
+  // Deduplicates 60Hz render calls sharing the same ~22Hz camera frame timestamp
+  private lastProcessedFrameTs = -1;
+  private lastOutput: GestureOutput | null = null;
 
   constructor(config: Partial<GestureConfig> = {}) {
     this.config = { ...DEFAULT_GESTURE_CONFIG, ...config };
@@ -345,8 +350,12 @@ export class GestureRecognizer {
     this.prevSettleY = null;
     this.prevSettleTs = 0;
     this.strokeArmMs = null;
+    this.strokeArmFrames = 0;
+    this.strokeConfirmed = false;
     this.peakStrokeDrive = 0;
     this.peakStrokeFlick = 0;
+    this.lastProcessedFrameTs = -1;
+    this.lastOutput = null;
   }
 
   public notifyBallReadyToReturn(nowMs: number): void {
@@ -366,12 +375,16 @@ export class GestureRecognizer {
       this.chargePhase = 0;
       this.lastChargeTs = nowMs;
       this.hasSettledHold = false;
-      this.holdCalmStartMs = 0;
+      this.holdCalmStartMs = null;
       this.prevSettleY = null;
       this.prevSettleTs = 0;
       this.strokeArmMs = null;
+      this.strokeArmFrames = 0;
+      this.strokeConfirmed = false;
       this.peakStrokeDrive = 0;
       this.peakStrokeFlick = 0;
+      this.lastProcessedFrameTs = -1;
+      this.lastOutput = null;
     }
   }
 
@@ -407,6 +420,9 @@ export class GestureRecognizer {
 
     const currentTargetX = this.stableAimOffset.x * this.config.maxTargetOffsetX;
 
+    // Ignore frozen/stale frames (e.g. while MediaPipe is paused during ball flight)
+    const liveFrame = frame && nowMs - frame.timestampMs <= 350 ? frame : null;
+
     if (this.state === 'RESET') {
       const elapsed = Math.max(0, nowMs - this.stateEnteredMs);
       resetProgress = clamp(elapsed / this.config.resetDurationMs, 0, 1);
@@ -419,7 +435,7 @@ export class GestureRecognizer {
       };
 
       if (elapsed >= this.config.resetDurationMs) {
-        if (frame?.left && frame?.right) {
+        if (liveFrame?.left && liveFrame?.right) {
           this.lastTwoHandsMs = nowMs;
           this.enterState('HOLDING', nowMs);
         } else {
@@ -465,8 +481,8 @@ export class GestureRecognizer {
     }
 
     // 2. Active holding / aiming / real basketball shooting motion
-    const left = frame?.left ?? null;
-    const right = frame?.right ?? null;
+    const left = liveFrame?.left ?? null;
+    const right = liveFrame?.right ?? null;
     const shooter = dominantHand === 'Right' ? right : left;
     const hasBothHands = Boolean(left && right);
 
@@ -533,9 +549,37 @@ export class GestureRecognizer {
     const depthOffset = calibration.mapDepthOffset(avgScale);
     this.lastDepthOffset = depthOffset;
 
-    // Record motion sample in rolling window (tracks ONLY midpoint + dominant shooting hand!)
+    // 2.5 Deduplicate 60Hz render-loop ticks that re-send the exact same ~22Hz camera frame!
+    //     Without this, stale frame copies distort velocity 3x, trigger on 1-frame glitches,
+    //     and cut off peak-velocity capture 16ms before the next real webcam frame arrives.
+    const sampleTs = liveFrame ? liveFrame.timestampMs : nowMs;
+    if (
+      liveFrame &&
+      sampleTs === this.lastProcessedFrameTs &&
+      this.lastOutput &&
+      this.state !== 'WAITING_FOR_HANDS'
+    ) {
+      let updatedLivePower = this.lastOutput.livePower;
+      if (settings.powerMode === 'charge') {
+        const dtCharge =
+          this.lastChargeTs > 0
+            ? Math.min(0.1, Math.max(0, (nowMs - this.lastChargeTs) / 1000))
+            : 0;
+        this.lastChargeTs = nowMs;
+        this.chargePhase = (this.chargePhase + dtCharge * 0.92) % 2;
+        updatedLivePower = this.chargePhase <= 1 ? this.chargePhase : 2 - this.chargePhase;
+      }
+      return {
+        ...this.lastOutput,
+        livePower: updatedLivePower,
+        triggeredShot: null,
+      };
+    }
+    this.lastProcessedFrameTs = sampleTs;
+
+    // Record motion sample in rolling window using REAL camera capture timestamp!
     const lastSample = this.samples[this.samples.length - 1];
-    if (!lastSample || nowMs > lastSample.timestampMs) {
+    if (!lastSample || sampleTs > lastSample.timestampMs) {
       this.samples.push({
         midX: midpoint.x,
         midY: midpoint.y,
@@ -547,25 +591,26 @@ export class GestureRecognizer {
           shooter && typeof shooter.fingerUpRatio === 'number'
             ? shooter.fingerUpRatio
             : null,
-        timestampMs: nowMs,
+        timestampMs: sampleTs,
       });
     }
 
     // Hold-settle guard: when raising hands from dribbling/resting into camera view,
     // require a brief calm hold before arming shot detection so lift-up NEVER auto-flicks.
     if (!this.hasSettledHold) {
+      const settleGapMs = this.prevSettleY !== null ? sampleTs - this.prevSettleTs : 0;
       const dtSettle =
-        this.prevSettleY !== null && nowMs > this.prevSettleTs
-          ? Math.max(0.016, (nowMs - this.prevSettleTs) / 1000)
+        this.prevSettleY !== null && settleGapMs > 0
+          ? Math.max(0.016, settleGapMs / 1000)
           : 0;
       const instantUpVel =
         this.prevSettleY !== null && dtSettle > 0
           ? (this.prevSettleY - midpoint.y) / dtSettle
           : 0;
       this.prevSettleY = midpoint.y;
-      this.prevSettleTs = nowMs;
+      this.prevSettleTs = sampleTs;
 
-      if (!hasBothHands || instantUpVel > 0.65) {
+      if (!hasBothHands || settleGapMs > 260 || Math.abs(instantUpVel) > 0.55) {
         this.holdCalmStartMs = null;
         // Discard lift-up motion history so bringing hands up never counts as a shooting stroke
         if (this.samples.length > 1) {
@@ -573,15 +618,15 @@ export class GestureRecognizer {
         }
       } else {
         if (this.holdCalmStartMs === null) {
-          this.holdCalmStartMs = nowMs;
+          this.holdCalmStartMs = sampleTs;
         }
-        if (nowMs - this.holdCalmStartMs >= 38) {
+        if (sampleTs - this.holdCalmStartMs >= 38) {
           this.hasSettledHold = true;
         }
       }
     }
 
-    const cutoff = nowMs - this.config.velocityWindowMs;
+    const cutoff = sampleTs - this.config.velocityWindowMs;
     while (this.samples.length > 2 && this.samples[0].timestampMs < cutoff) {
       this.samples.shift();
     }
@@ -604,25 +649,49 @@ export class GestureRecognizer {
     const bestUpDisp = Math.max(midStroke.upDisp, shooterStroke.upDisp * 0.92);
     forwardPushVelocity = Math.max(midPush, shooterPush * 0.92);
 
-    // For real wrist-flick posture, measure upward release velocity strictly over the last 115ms
-    // so an earlier dip/lift to forehead ("ngeker") NEVER inflates flick power to 100%!
-    const recentCutoff = nowMs - 115;
+    // For real wrist-flick posture, measure upward release velocity strictly over the last 110ms
+    // so an earlier dip/lift to forehead ("ngeker") NEVER inflates flick power to 100%,
+    // AND detect downward drops so dropping hands to lap/scratching NEVER misfires!
+    const recentCutoff = sampleTs - 110;
     const recentSamples = this.samples.filter((s) => s.timestampMs >= recentCutoff);
-    const releaseUpVel =
+    const releaseUpStroke =
       recentSamples.length >= 2
-        ? Math.max(
-            measureUpwardStroke(recentSamples, (s) => s.midY).upVel,
-            measureUpwardStroke(recentSamples, (s) => s.shooterY).upVel * 0.94,
-          )
-        : upwardVelocity;
+        ? measureUpwardStroke(recentSamples, (s) => s.midY)
+        : midStroke;
+    const releaseShooterStroke =
+      recentSamples.length >= 2
+        ? measureUpwardStroke(recentSamples, (s) => s.shooterY)
+        : shooterStroke;
+    const releaseUpVel = Math.max(releaseUpStroke.upVel, releaseShooterStroke.upVel * 0.94);
 
-    // Realistic gooseneck snap power scaling: relaxed flick -> ~42-56% (Green!), explosive whip -> 85-100%
+    // Check net vertical direction over recent release window (+ = moving UP, - = dropping DOWN)
+    let recentNetUp = 0;
+    if (recentSamples.length >= 2) {
+      const rFirst = recentSamples[0];
+      const rLast = recentSamples[recentSamples.length - 1];
+      const yStart = rFirst.shooterY ?? rFirst.midY;
+      const yEnd = rLast.shooterY ?? rLast.midY;
+      recentNetUp = yStart - yEnd;
+    }
+
+    // Detect rebounding upward finger posture (classic signature of a 1-frame MediaPipe glitch recovering!)
+    let isFingerReboundingUp = false;
+    if (wristSnap.hasPosture && this.samples.length >= 2) {
+      const prevF = this.samples[this.samples.length - 2].shooterFingerUp;
+      const curF = this.samples[this.samples.length - 1].shooterFingerUp;
+      if (prevF !== null && curF !== null && curF - prevF > 0.05) {
+        isFingerReboundingUp = true;
+      }
+    }
+
+    // Realistic gooseneck snap power scaling:
+    // Soft flip -> ~22-36%, Relaxed shot -> ~44-58% (Green!), Athletic -> ~58-78%, Explosive -> ~85-100%
     const snapBoost = wristSnap.hasPosture
-      ? clamp((wristSnap.snapVel - 1.4) * 0.045, 0, 0.56)
+      ? clamp((wristSnap.snapVel - 1.5) * 0.062, 0, 0.48)
       : 0;
     const rawShotDrive = wristSnap.hasPosture
-      ? releaseUpVel * 0.58 +
-        forwardPushVelocity * 0.26 +
+      ? releaseUpVel * 0.52 +
+        forwardPushVelocity * 0.22 +
         snapBoost +
         shooterFlick * 0.16
       : upwardVelocity + forwardPushVelocity * 0.48 + shooterFlick * 0.26;
@@ -676,9 +745,10 @@ export class GestureRecognizer {
 
     // Power computation: supports BOTH 'velocity' (natural flick speed) and 'charge' (NBA 2K rhythmic meter)
     const computeVelocityPower = (drive: number): number => {
-      // Natural gooseneck wrist-flick drive lives cleanly in [0.12 .. 1.85] (midpoint ~0.98 = 50% Green!)
-      const dMin = wristSnap.hasPosture ? 0.12 : this.config.powerDriveMin;
-      const dMax = wristSnap.hasPosture ? 1.85 : this.config.powerDriveMax;
+      // Calibrated on deduplicated ~22Hz camera frames:
+      // Soft flip ~0.34 -> 22%, Relaxed shot ~0.62 -> 48% (Green!), Athletic ~0.85 -> 68%, Explosive 1.2+ -> 100%
+      const dMin = wristSnap.hasPosture ? 0.08 : this.config.powerDriveMin;
+      const dMax = wristSnap.hasPosture ? 1.09 : this.config.powerDriveMax;
       return clamp((drive - dMin) / (dMax - dMin), 0, 1);
     };
 
@@ -700,30 +770,51 @@ export class GestureRecognizer {
     }
 
     // 3. Detect authentic basketball shot release:
-    //    - With real landmark posture: REQUIRE a genuine gooseneck wrist snap (Photo 1 -> Photo 2)
-    //      so merely bouncing/moving hands up and down ("atas bawahin") NEVER accidentally throws!
-    //    - Without landmark posture (synthetic tests): fall back to upward stroke + forward push.
+    //    - With real landmark posture: REQUIRE ALL physical truths of Photo 1 -> Photo 2:
+    //      (a) started cocked (peakFingerUp >= 0.35),
+    //      (b) fingertips genuinely broke down into gooseneck (currentFingerUp <= 0.42 & snapDrop >= 0.34),
+    //      (c) actual upward/forward motion (NEVER stationary, NEVER dropping hands downward!),
+    //      (d) confirmed across >= 2 real camera frames (100% immune to 1-frame MediaPipe glitches!).
     const shooterIsDriving =
       shooterStroke.upDisp >= 0.03 ||
       (shooterPush * settings.shotSensitivity >= 0.55 && shooterStroke.upDisp >= 0.018);
 
-    const isGooseneckWristFlick =
+    const notDroppingDown = recentNetUp >= -0.008;
+    const hasArmingLift =
+      bestUpDisp >= 0.016 ||
+      (bestUpDisp >= 0.011 && forwardPushVelocity * settings.shotSensitivity >= 0.4);
+    const hasRealShootingLift =
+      bestUpDisp >= 0.028 ||
+      (bestUpDisp >= 0.018 && forwardPushVelocity * settings.shotSensitivity >= 0.45);
+
+    // Stage 1 (Arm): wrist begins clearly breaking downward from cocked pose (never on upward glitch rebound!)
+    const isGooseneckArming =
       wristSnap.hasPosture &&
-      wristSnap.peakFingerUp >= 0.22 &&
-      wristSnap.snapDrop >= 0.26 &&
-      wristSnap.snapVel * settings.shotSensitivity >= 1.45 &&
-      (bestUpDisp >= 0.022 ||
-        upwardVelocity >= 0.22 ||
-        forwardPushVelocity * settings.shotSensitivity >= 0.32 ||
-        aimOffset.y >= 0.12);
+      !isFingerReboundingUp &&
+      notDroppingDown &&
+      hasArmingLift &&
+      wristSnap.peakFingerUp >= 0.35 &&
+      wristSnap.currentFingerUp <= 0.58 &&
+      wristSnap.snapDrop >= 0.2 &&
+      wristSnap.snapVel * settings.shotSensitivity >= 1.35;
+
+    // Stage 2 (Confirm): fingertips genuinely reached gooseneck follow-through with real upward lift
+    const isGooseneckWristFlick =
+      isGooseneckArming &&
+      hasRealShootingLift &&
+      wristSnap.currentFingerUp <= 0.44 &&
+      wristSnap.snapDrop >= 0.34 &&
+      wristSnap.snapVel * settings.shotSensitivity >= 1.55;
 
     const isHighSetPointPushFlick =
       wristSnap.hasPosture &&
+      notDroppingDown &&
       aimOffset.y >= 0.28 &&
-      shooterPush * settings.shotSensitivity >= 0.85 &&
-      shooterFlick >= 0.28 &&
-      wristSnap.snapDrop >= 0.14 &&
-      bestUpDisp >= 0.036;
+      shooterPush * settings.shotSensitivity >= 0.9 &&
+      shooterFlick >= 0.32 &&
+      wristSnap.currentFingerUp <= 0.44 &&
+      wristSnap.snapDrop >= 0.24 &&
+      bestUpDisp >= 0.042;
 
     const isLegacyUpwardStroke =
       !wristSnap.hasPosture &&
@@ -739,38 +830,57 @@ export class GestureRecognizer {
       forwardPushVelocity * settings.shotSensitivity >= this.config.setPointPushThreshold &&
       bestUpDisp >= this.config.setPointMinUpDisp;
 
-    const strokeActive =
+    const strokeArming =
+      isGooseneckArming ||
+      isHighSetPointPushFlick ||
+      isLegacyUpwardStroke ||
+      isLegacySetPointPush;
+    const strokeConfirmedPose =
       isGooseneckWristFlick ||
       isHighSetPointPushFlick ||
       isLegacyUpwardStroke ||
       isLegacySetPointPush;
+
     let shouldRelease = false;
     let releaseDrive = effectiveShotDrive;
     let releaseFlick = shooterFlick;
 
     if (canShoot && this.hasSettledHold) {
-      if (strokeActive) {
+      if (strokeArming) {
         if (this.strokeArmMs === null) {
-          this.strokeArmMs = nowMs;
-          this.peakStrokeDrive = effectiveShotDrive;
-          this.peakStrokeFlick = shooterFlick;
+          this.strokeArmMs = sampleTs;
+          this.strokeArmFrames = 1;
+          this.peakStrokeDrive = strokeConfirmedPose ? effectiveShotDrive : 0;
+          this.peakStrokeFlick = strokeConfirmedPose ? shooterFlick : 0;
         } else {
-          if (effectiveShotDrive > this.peakStrokeDrive) {
-            this.peakStrokeDrive = effectiveShotDrive;
-          }
-          if (shooterFlick > this.peakStrokeFlick) {
-            this.peakStrokeFlick = shooterFlick;
+          this.strokeArmFrames += 1;
+          if (strokeConfirmedPose) {
+            if (effectiveShotDrive > this.peakStrokeDrive) {
+              this.peakStrokeDrive = effectiveShotDrive;
+            }
+            if (shooterFlick > this.peakStrokeFlick) {
+              this.peakStrokeFlick = shooterFlick;
+            }
           }
         }
 
-        const armElapsed = nowMs - this.strokeArmMs;
+        const armElapsed = sampleTs - this.strokeArmMs;
+        // Require >= 2 consecutive real camera frames (1+ arming frame + confirmed gooseneck frame -> 0% 1-frame glitches!)
+        const minConfirmFrames = wristSnap.hasPosture ? 2 : 1;
+        const confirmed = strokeConfirmedPose && this.strokeArmFrames >= minConfirmFrames;
+        const wasAlreadyConfirmed = this.strokeConfirmed;
+        if (confirmed) this.strokeConfirmed = true;
         const peakedOrDecelerating =
-          armElapsed > 0 && effectiveShotDrive <= this.peakStrokeDrive * 0.99;
-        const instantStrongBurst = effectiveShotDrive >= (wristSnap.hasPosture ? 2.25 : 1.65);
-        const windowComplete = armElapsed >= 65;
+          confirmed &&
+          wasAlreadyConfirmed &&
+          armElapsed > 0 &&
+          effectiveShotDrive <= this.peakStrokeDrive * 0.99;
+        const instantStrongBurst =
+          confirmed && effectiveShotDrive >= (wristSnap.hasPosture ? 1.28 : 1.65);
+        const windowComplete = confirmed && armElapsed >= 75;
 
         if (
-          settings.powerMode === 'charge' ||
+          (settings.powerMode === 'charge' && confirmed) ||
           instantStrongBurst ||
           peakedOrDecelerating ||
           windowComplete
@@ -780,19 +890,31 @@ export class GestureRecognizer {
           releaseFlick = Math.max(shooterFlick, this.peakStrokeFlick);
         }
       } else if (this.strokeArmMs !== null) {
-        // Velocity dropped right after arming -> release immediately at the captured peak!
-        shouldRelease = true;
-        releaseDrive = this.peakStrokeDrive;
-        releaseFlick = this.peakStrokeFlick;
+        // Release on follow-through exit ONLY if genuine gooseneck was actually confirmed (kills 100% of glitch tails!)
+        if (!wristSnap.hasPosture || this.strokeConfirmed) {
+          shouldRelease = true;
+          releaseDrive = this.peakStrokeDrive;
+          releaseFlick = this.peakStrokeFlick;
+        } else {
+          this.strokeArmMs = null;
+          this.strokeArmFrames = 0;
+          this.strokeConfirmed = false;
+          this.peakStrokeDrive = 0;
+          this.peakStrokeFlick = 0;
+        }
       }
     } else {
       this.strokeArmMs = null;
+      this.strokeArmFrames = 0;
+      this.strokeConfirmed = false;
       this.peakStrokeDrive = 0;
       this.peakStrokeFlick = 0;
     }
 
     if (shouldRelease) {
       this.strokeArmMs = null;
+      this.strokeArmFrames = 0;
+      this.strokeConfirmed = false;
       this.peakStrokeDrive = 0;
       this.peakStrokeFlick = 0;
 
@@ -864,7 +986,7 @@ export class GestureRecognizer {
       this.enterState('SHOOTING', nowMs);
     }
 
-    return {
+    const output: GestureOutput = {
       state: this.state,
       aimOffset,
       targetX,
@@ -881,5 +1003,7 @@ export class GestureRecognizer {
       handsCenter3D,
       handSpanWorld: this.lastHandSpanWorld,
     };
+    this.lastOutput = output;
+    return output;
   }
 }

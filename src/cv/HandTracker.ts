@@ -269,7 +269,16 @@ export class HandTracker {
     }
     this.lastVideoTime = video.currentTime;
 
-    const dtMs = this.lastFrameTs > 0 ? Math.max(1, nowMs - this.lastFrameTs) : 44;
+    const rawGapMs = this.lastFrameTs > 0 ? nowMs - this.lastFrameTs : 44;
+    // Reset stale One-Euro filters after ball-flight CV pause or tab switch (>350ms gap)
+    // so resuming hand tracking never injects a fake velocity/derivative spike on frame 1.
+    if (this.lastFrameTs > 0 && rawGapMs > 350) {
+      this.prevLeft = null;
+      this.prevRight = null;
+      this.leftFilter.reset();
+      this.rightFilter.reset();
+    }
+    const dtMs = this.lastFrameTs > 0 ? Math.max(1, Math.min(200, rawGapMs)) : 44;
     this.lastFrameTs = nowMs;
     const instantFps = 1000 / dtMs;
     this.smoothedFps =
