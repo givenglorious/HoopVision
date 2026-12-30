@@ -50,8 +50,8 @@ export const DEFAULT_GESTURE_CONFIG: GestureConfig = {
   guideHandGraceMs: 360,
   cooldownMs: 850,
   resetDurationMs: 320,
-  powerDriveMin: 0.5,
-  powerDriveMax: 1.62,
+  powerDriveMin: 0.25,
+  powerDriveMax: 2.05,
   aimDeadzone: 0.06,
   maxTargetOffsetX: 0.68,
 };
@@ -74,7 +74,7 @@ export function computeReleaseQuality(
 ): { releaseQuality: number; isGreenRelease: boolean } {
   const halfSweet = Math.max(0.06, (sweetSpotMax - sweetSpotMin) * 0.5);
   const powerErr = Math.abs(powerNormalized - 0.5);
-  const powerScore = clamp(1 - powerErr / (halfSweet * 2.0), 0, 1);
+  const powerScore = clamp(1 - powerErr / (halfSweet * 2.4), 0, 1);
 
   const aimErr = Math.abs(targetX - COURT.HOOP_X);
   const aimScore = aimErr <= 0.045 ? 1 : clamp(1 - (aimErr - 0.045) / 0.28, 0, 1);
@@ -604,12 +604,28 @@ export class GestureRecognizer {
     const bestUpDisp = Math.max(midStroke.upDisp, shooterStroke.upDisp * 0.92);
     forwardPushVelocity = Math.max(midPush, shooterPush * 0.92);
 
-    const snapBoost = wristSnap.hasPosture ? clamp(wristSnap.snapVel * 0.24, 0, 0.95) : 0;
-    const rawShotDrive =
-      upwardVelocity * (wristSnap.hasPosture ? 0.86 : 1.0) +
-      forwardPushVelocity * 0.48 +
-      snapBoost +
-      shooterFlick * 0.26;
+    // For real wrist-flick posture, measure upward release velocity strictly over the last 115ms
+    // so an earlier dip/lift to forehead ("ngeker") NEVER inflates flick power to 100%!
+    const recentCutoff = nowMs - 115;
+    const recentSamples = this.samples.filter((s) => s.timestampMs >= recentCutoff);
+    const releaseUpVel =
+      recentSamples.length >= 2
+        ? Math.max(
+            measureUpwardStroke(recentSamples, (s) => s.midY).upVel,
+            measureUpwardStroke(recentSamples, (s) => s.shooterY).upVel * 0.94,
+          )
+        : upwardVelocity;
+
+    // Realistic gooseneck snap power scaling: relaxed flick -> ~42-56% (Green!), explosive whip -> 85-100%
+    const snapBoost = wristSnap.hasPosture
+      ? clamp((wristSnap.snapVel - 1.4) * 0.045, 0, 0.56)
+      : 0;
+    const rawShotDrive = wristSnap.hasPosture
+      ? releaseUpVel * 0.58 +
+        forwardPushVelocity * 0.26 +
+        snapBoost +
+        shooterFlick * 0.16
+      : upwardVelocity + forwardPushVelocity * 0.48 + shooterFlick * 0.26;
     const effectiveShotDrive = rawShotDrive * settings.shotSensitivity;
     const wristSnapProgress = wristSnap.hasPosture
       ? clamp((0.65 - wristSnap.currentFingerUp) / 0.85, 0, 1)
@@ -659,13 +675,12 @@ export class GestureRecognizer {
     }
 
     // Power computation: supports BOTH 'velocity' (natural flick speed) and 'charge' (NBA 2K rhythmic meter)
-    const computeVelocityPower = (drive: number): number =>
-      clamp(
-        (drive - this.config.powerDriveMin) /
-          (this.config.powerDriveMax - this.config.powerDriveMin),
-        0,
-        1,
-      );
+    const computeVelocityPower = (drive: number): number => {
+      // Natural gooseneck wrist-flick drive lives cleanly in [0.12 .. 1.85] (midpoint ~0.98 = 50% Green!)
+      const dMin = wristSnap.hasPosture ? 0.12 : this.config.powerDriveMin;
+      const dMax = wristSnap.hasPosture ? 1.85 : this.config.powerDriveMax;
+      return clamp((drive - dMin) / (dMax - dMin), 0, 1);
+    };
 
     if (settings.powerMode === 'charge') {
       const dtCharge =
@@ -751,7 +766,7 @@ export class GestureRecognizer {
         const armElapsed = nowMs - this.strokeArmMs;
         const peakedOrDecelerating =
           armElapsed > 0 && effectiveShotDrive <= this.peakStrokeDrive * 0.99;
-        const instantStrongBurst = effectiveShotDrive >= 1.65;
+        const instantStrongBurst = effectiveShotDrive >= (wristSnap.hasPosture ? 2.25 : 1.65);
         const windowComplete = armElapsed >= 65;
 
         if (

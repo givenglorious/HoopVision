@@ -185,8 +185,8 @@ describe('Phase 4 — Hoop Collision Detection, Pass-Through Scoring & Arcade Ro
       expect(res20).toHaveLength(1);
       expect(res20[0].made).toBe(false);
 
-      // 100% power -> genuine MISS (way too strong off top of backboard / over hoop)
-      const v100 = ideal + (1.0 - 0.5) * COURT.POWER_SPEED_SPAN;
+      // 100% power -> genuine MISS even on default Arcade preset (no longer auto-banks every full-blast shot!)
+      const v100 = ideal + (1.0 - 0.5) * 2.08;
       const res100 = simulateShot(physics, scoring, shotId++, c.pos, {
         x: 0,
         y: v100 * Math.sin(pitchRad),

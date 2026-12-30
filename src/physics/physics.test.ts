@@ -244,13 +244,15 @@ describe('Phase 3 — Shooting Gesture Recognition & Basketball Physics', () => 
       expect(out.triggeredShot).toBeNull();
     }
 
-    // 3. Now perform authentic gooseneck wrist flick (fingerUpRatio snaps down from 0.88 -> 0.40 -> -0.10)
-    const r1 = recognizer.update(makePosturedFrame(0.39, 0.4, 345), cal, true, 345);
-    const r2 = recognizer.update(makePosturedFrame(0.37, -0.12, 385), cal, true, 385);
-    const r3 = recognizer.update(makePosturedFrame(0.37, -0.2, 425), cal, true, 425);
+    // 3. Relaxed gooseneck wrist flick (fingerUpRatio snaps down smoothly from 0.88 -> 0.50 -> 0.15)
+    //    Should land in the realistic sweet spot (~40-65%), NOT maxed out at 100%!
+    const r1 = recognizer.update(makePosturedFrame(0.39, 0.5, 345), cal, true, 345);
+    const r2 = recognizer.update(makePosturedFrame(0.37, 0.15, 390), cal, true, 390);
+    const r3 = recognizer.update(makePosturedFrame(0.37, 0.12, 435), cal, true, 435);
     const shot = r1.triggeredShot ?? r2.triggeredShot ?? r3.triggeredShot;
     expect(shot).not.toBeNull();
     expect(shot!.powerNormalized).toBeGreaterThanOrEqual(0.35);
+    expect(shot!.powerNormalized).toBeLessThanOrEqual(0.75);
   });
 
   it('does NOT trigger a shot on tiny hand jitter', () => {
