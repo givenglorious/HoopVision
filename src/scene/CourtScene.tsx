@@ -24,14 +24,15 @@ export const CourtScene = memo(function CourtScene() {
   const bleacherTex = useMemo(() => createBleacherTexture(), []);
   const metalTex = useMemo(() => createBrushedMetalTexture(), []);
   const scorerTex = useMemo(() => createScorerTableTexture(), []);
-  const banner1 = useMemo(() => createBannerTexture('2026', 'CHAMPS', '#ff5c16'), []);
-  const banner2 = useMemo(() => createBannerTexture('PRO', 'ARCADE', '#38bdf8'), []);
-  const banner3 = useMemo(() => createBannerTexture('MVP', 'HOOP', '#fbbf24'), []);
+  const banner1 = useMemo(() => createBannerTexture('2026', 'CHAMPS', '#d95826'), []);
+  const banner2 = useMemo(() => createBannerTexture('HOOP', 'VISION', '#d4a259'), []);
+  const banner3 = useMemo(() => createBannerTexture('MVP', 'ARENA', '#e5c07b'), []);
 
   useEffect(() => {
     return () => {
       floorTex.map.dispose();
       floorTex.roughnessMap.dispose();
+      floorTex.bumpMap.dispose();
       padTex.map.dispose();
       padTex.bumpMap.dispose();
       wallTex.dispose();
@@ -46,34 +47,50 @@ export const CourtScene = memo(function CourtScene() {
 
   return (
     <group>
-      <color attach="background" args={['#080c15']} />
-      <fog attach="fog" args={['#080c15', 22, 68]} />
+      <color attach="background" args={['#090a0f']} />
+      <fog attach="fog" args={['#090a0f', 24, 70]} />
 
-      {/* Baked once at startup (frames=1, 32px cubemap): fast GPU IBL lookup with crisp HDR highlights */}
-      <Environment resolution={32} frames={1}>
+      {/* Baked once at startup (frames=1, 64px cubemap): crisp glossy clearcoat specular streaks on floor */}
+      <Environment resolution={64} frames={1}>
         <Lightformer
           form="rect"
-          intensity={3.8}
-          color="#fff7ea"
-          position={[0, 14, 4]}
+          intensity={6.2}
+          color="#fffaf0"
+          position={[0, 12.8, 1.5]}
           rotation={[Math.PI / 2, 0, 0]}
-          scale={[14, 3.2, 1]}
+          scale={[15, 3.8, 1]}
         />
         <Lightformer
           form="rect"
-          intensity={2.8}
-          color="#ffeed6"
-          position={[-8, 13.5, 12]}
+          intensity={5.4}
+          color="#fff3de"
+          position={[0, 12.8, -4.8]}
           rotation={[Math.PI / 2, 0, 0]}
-          scale={[6, 2.8, 1]}
+          scale={[13, 3.2, 1]}
         />
         <Lightformer
           form="rect"
-          intensity={2.8}
+          intensity={3.6}
           color="#ffeed6"
-          position={[8, 13.5, 12]}
+          position={[-8, 13.5, 11]}
           rotation={[Math.PI / 2, 0, 0]}
-          scale={[6, 2.8, 1]}
+          scale={[6, 3.2, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={3.6}
+          color="#ffeed6"
+          position={[8, 13.5, 11]}
+          rotation={[Math.PI / 2, 0, 0]}
+          scale={[6, 3.2, 1]}
+        />
+        <Lightformer
+          form="ring"
+          intensity={2.8}
+          color="#fff4e0"
+          position={[0, 9.5, -1.2]}
+          rotation={[Math.PI / 2, 0, 0]}
+          scale={[4.2, 4.2, 1]}
         />
         <Lightformer
           form="rect"
@@ -101,24 +118,37 @@ export const CourtScene = memo(function CourtScene() {
         />
       </Environment>
 
-      {/* Ultra-lean 2-light + baked HDR IBL arena rig (removes expensive per-pixel spotLight cone math) */}
-      <hemisphereLight args={['#fff5e8', '#1e2c42', 1.05]} />
+      {/* Ultra-lean 3-light + baked HDR IBL rig: single overhead specular key pointLight makes floor & rim gleam! */}
+      <hemisphereLight args={['#fff5e8', '#1d222e', 1.08]} />
 
       <directionalLight
         position={[4.2, 14.5, 6.4]}
-        intensity={3.05}
+        intensity={3.15}
         color="#fff4e4"
       />
 
-      {/* Full-Scale Regulation NBA Hardwood Court Floor (26m x 36m) */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 11.5]} receiveShadow>
+      <pointLight
+        position={[0, 6.8, 1.4]}
+        intensity={18}
+        distance={22}
+        decay={1.65}
+        color="#fff6e6"
+      />
+
+      {/* Full-Scale Regulation NBA Hardwood Court Floor with High-Gloss Polyurethane Clearcoat + Grain Relief */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 11.5]}>
         <planeGeometry args={[26, 36]} />
-        <meshStandardMaterial
+        <meshPhysicalMaterial
           map={floorTex.map}
           roughnessMap={floorTex.roughnessMap}
-          roughness={0.84}
+          bumpMap={floorTex.bumpMap}
+          bumpScale={0.012}
+          roughness={0.32}
           metalness={0.08}
-          envMapIntensity={1.25}
+          clearcoat={1.0}
+          clearcoatRoughness={0.05}
+          reflectivity={1.0}
+          envMapIntensity={2.5}
         />
       </mesh>
 
@@ -147,14 +177,14 @@ export const CourtScene = memo(function CourtScene() {
           />
         </mesh>
 
-        {/* Glowing LED Courtside Baseline Ribbon */}
+        {/* Warm Amber-Gold Courtside Baseline Ribbon */}
         <mesh position={[0, 2.38, 0.08]}>
-          <boxGeometry args={[22.1, 0.16, 0.22]} />
+          <boxGeometry args={[22.1, 0.14, 0.22]} />
           <meshStandardMaterial
-            color="#ff5c16"
-            emissive="#ff5c16"
-            emissiveIntensity={1.2}
-            roughness={0.25}
+            color="#d95826"
+            emissive="#d95826"
+            emissiveIntensity={0.95}
+            roughness={0.28}
           />
         </mesh>
 
@@ -164,14 +194,14 @@ export const CourtScene = memo(function CourtScene() {
           <meshStandardMaterial map={bleacherTex} roughness={0.78} metalness={0.08} />
         </mesh>
 
-        {/* Upper Deck LED Fascia Ribbon Band */}
+        {/* Upper Deck Champagne-Gold LED Fascia Ribbon Band */}
         <mesh position={[0, 7.35, -5.9]}>
-          <boxGeometry args={[32, 0.44, 0.26]} />
+          <boxGeometry args={[32, 0.4, 0.26]} />
           <meshStandardMaterial
-            color="#0f172a"
-            emissive="#ff5c16"
-            emissiveIntensity={0.48}
-            roughness={0.3}
+            color="#151720"
+            emissive="#d4a259"
+            emissiveIntensity={0.44}
+            roughness={0.32}
           />
         </mesh>
 
@@ -190,12 +220,12 @@ export const CourtScene = memo(function CourtScene() {
             <meshStandardMaterial color="#0f172a" roughness={0.5} metalness={0.2} />
           </mesh>
           <mesh position={[-side * 0.16, 0.82, 0]}>
-            <boxGeometry args={[0.04, 0.24, 33.8]} />
+            <boxGeometry args={[0.04, 0.2, 33.8]} />
             <meshStandardMaterial
-              color="#ff5c16"
-              emissive="#ff5c16"
-              emissiveIntensity={0.9}
-              roughness={0.25}
+              color="#d4a259"
+              emissive="#d4a259"
+              emissiveIntensity={0.62}
+              roughness={0.28}
             />
           </mesh>
 
@@ -209,14 +239,14 @@ export const CourtScene = memo(function CourtScene() {
             </mesh>
           </group>
 
-          {/* Upper Deck LED Fascia Ribbon Band */}
+          {/* Upper Deck Warm Amber LED Fascia Ribbon Band */}
           <mesh position={[side * 7.1, 6.45, 0]}>
-            <boxGeometry args={[0.3, 0.44, 42]} />
+            <boxGeometry args={[0.3, 0.4, 42]} />
             <meshStandardMaterial
-              color="#0f172a"
-              emissive="#38bdf8"
-              emissiveIntensity={0.42}
-              roughness={0.3}
+              color="#151720"
+              emissive="#d95826"
+              emissiveIntensity={0.38}
+              roughness={0.32}
             />
           </mesh>
 

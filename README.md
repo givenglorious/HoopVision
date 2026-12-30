@@ -12,8 +12,8 @@
   <a href="https://hoopvision-gules.vercel.app/">
     <img src="https://img.shields.io/badge/Play%20Live-Production-FF5A00?style=for-the-badge&logo=vercel&logoColor=white" alt="Play Live on Vercel Production" />
   </a>
-  <a href="https://github.com/givenglorious/HoopVision/releases/tag/v1.01-beta">
-    <img src="https://img.shields.io/badge/Version-v1.01--beta-111827?style=for-the-badge" alt="Version v1.01-beta" />
+  <a href="https://github.com/givenglorious/HoopVision/releases/tag/v1.02-beta">
+    <img src="https://img.shields.io/badge/Version-v1.02--beta-111827?style=for-the-badge" alt="Version v1.02-beta" />
   </a>
   <img src="https://img.shields.io/badge/Computer%20Vision-MediaPipe-0097A7?style=for-the-badge" alt="Computer Vision MediaPipe" />
   <img src="https://img.shields.io/badge/3D-Three.js%20%2F%20R3F-000000?style=for-the-badge&logo=threedotjs&logoColor=white" alt="Three.js" />

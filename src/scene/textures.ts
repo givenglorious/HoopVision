@@ -241,6 +241,7 @@ export function createBasketballTextures(): {
 export function createCourtFloorTextures(): {
   map: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
 } {
   const width = 1024;
   const height = 2048;
@@ -255,13 +256,22 @@ export function createCourtFloorTextures(): {
   roughCanvas.height = height;
   const rCtx = roughCanvas.getContext('2d')!;
 
-  // Base polished honey-maple
-  ctx.fillStyle = '#cc9457';
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = width;
+  bumpCanvas.height = height;
+  const bCtx = bumpCanvas.getContext('2d')!;
+
+  // Base polished Nordic honey-oak maple (warm blonde tone so the orange basketball pops vividly!)
+  ctx.fillStyle = '#d4aa72';
   ctx.fillRect(0, 0, width, height);
 
-  // Polished gym urethane floor (~0.24 roughness -> gleaming HDR stadium light reflections!)
-  rCtx.fillStyle = '#3c3c3c';
+  // High-gloss waxed polyurethane gym floor base
+  rCtx.fillStyle = '#242424';
   rCtx.fillRect(0, 0, width, height);
+
+  // Neutral smooth height base for wood grain & plank bevel bump map
+  bCtx.fillStyle = '#c8c8c8';
+  bCtx.fillRect(0, 0, width, height);
 
   const plankRows = 96;
   const rowH = height / plankRows;
@@ -271,28 +281,53 @@ export function createCourtFloorTextures(): {
     let x = 0;
     while (x < width) {
       const segW = 42 + rand() * 125;
-      const tone = (rand() - 0.5) * 32;
-      const red = Math.round(208 + tone);
-      const green = Math.round(152 + tone * 0.72);
-      const blue = Math.round(92 + tone * 0.45);
+      const tone = (rand() - 0.5) * 28;
+      const red = Math.round(218 + tone);
+      const green = Math.round(178 + tone * 0.78);
+      const blue = Math.round(124 + tone * 0.54);
       ctx.fillStyle = `rgb(${red}, ${green}, ${blue})`;
       ctx.fillRect(x, r * rowH, segW, rowH);
 
-      ctx.strokeStyle = `rgba(110, 62, 18, ${0.07 + rand() * 0.09})`;
-      ctx.lineWidth = 1;
-      const gy = r * rowH + rowH * 0.5;
-      ctx.beginPath();
-      ctx.moveTo(x, gy);
-      ctx.lineTo(x + segW, gy + (rand() - 0.5) * 1.4);
-      ctx.stroke();
+      // Multi-strand organic maple wood grain fibers
+      for (let g = 0; g < 3; g++) {
+        const gy = r * rowH + rowH * (0.22 + g * 0.28);
+        ctx.strokeStyle = `rgba(122, 78, 36, ${0.06 + rand() * 0.09})`;
+        ctx.lineWidth = g === 1 ? 1.2 : 0.8;
+        ctx.beginPath();
+        ctx.moveTo(x, gy);
+        ctx.quadraticCurveTo(
+          x + segW * 0.5,
+          gy + (rand() - 0.5) * 2.2,
+          x + segW,
+          gy + (rand() - 0.5) * 1.4,
+        );
+        ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(72, 40, 14, 0.24)';
+        // Matching fine wood-fiber micro-relief in bump map
+        bCtx.strokeStyle = `rgba(165, 165, 165, ${0.22 + rand() * 0.16})`;
+        bCtx.lineWidth = 0.8;
+        bCtx.beginPath();
+        bCtx.moveTo(x, gy);
+        bCtx.lineTo(x + segW, gy);
+        bCtx.stroke();
+      }
+
+      // Crisp bevel plank seam
+      ctx.strokeStyle = 'rgba(84, 52, 22, 0.22)';
+      ctx.lineWidth = 1;
       ctx.strokeRect(x, r * rowH, segW, rowH);
 
-      const rv = Math.round(44 + rand() * 34);
+      // Tongue-and-groove micro-bevel seam in bumpMap (catches overhead lights on waxed floor!)
+      bCtx.fillStyle = `rgb(${196 + Math.round((rand() - 0.5) * 18)}, ${196 + Math.round((rand() - 0.5) * 18)}, ${196 + Math.round((rand() - 0.5) * 18)})`;
+      bCtx.fillRect(x + 1, r * rowH + 1, segW - 2, rowH - 2);
+      bCtx.strokeStyle = '#5a5a5a';
+      bCtx.lineWidth = 1.2;
+      bCtx.strokeRect(x, r * rowH, segW, rowH);
+
+      const rv = Math.round(14 + rand() * 20);
       rCtx.fillStyle = `rgb(${rv}, ${rv}, ${rv})`;
       rCtx.fillRect(x, r * rowH, segW, rowH);
-      rCtx.strokeStyle = '#727272';
+      rCtx.strokeStyle = '#686868';
       rCtx.strokeRect(x, r * rowH, segW, rowH);
 
       x += segW;
@@ -317,15 +352,15 @@ export function createCourtFloorTextures(): {
   const midCourtY = worldToCanvasY(13.105);
   const cx = worldToCanvasX(0);
 
-  // Dark stadium court apron surrounding the entire hardwood court
-  ctx.fillStyle = '#0e1626';
+  // Matte obsidian-charcoal stadium apron surrounding the blonde maple court
+  ctx.fillStyle = '#0f1117';
   ctx.fillRect(0, 0, width, baseNear);
   ctx.fillRect(0, baseFar, width, height - baseFar);
   ctx.fillRect(0, 0, sideL, height);
   ctx.fillRect(sideR, 0, width - sideR, height);
 
-  // Subtle orange court-apron outer trim border
-  ctx.strokeStyle = 'rgba(249, 115, 22, 0.55)';
+  // Refined champagne-gold outer court apron border
+  ctx.strokeStyle = 'rgba(212, 162, 89, 0.62)';
   ctx.lineWidth = 4;
   ctx.strokeRect(sideL - 10, baseNear - 10, sideR - sideL + 20, baseFar - baseNear + 20);
 
@@ -346,20 +381,20 @@ export function createCourtFloorTextures(): {
     const topY = Math.min(baseY, ftY);
     const keyH = Math.abs(ftY - baseY);
 
-    // Painted deep slate-blue key
-    ctx.fillStyle = 'rgba(17, 41, 82, 0.9)';
+    // Painted championship obsidian-charcoal key (translucent enough to show subtle maple plank grain!)
+    ctx.fillStyle = 'rgba(20, 23, 32, 0.88)';
     ctx.fillRect(cx - keyHalfW, topY, keyHalfW * 2, keyH);
 
-    // Orange inner accent key outline
-    ctx.strokeStyle = 'rgba(249, 115, 22, 0.85)';
+    // Warm champagne-gold inner key accent pinstripe
+    ctx.strokeStyle = 'rgba(212, 162, 89, 0.85)';
     ctx.lineWidth = 3.5;
-    ctx.strokeRect(cx - keyHalfW + 7, topY + 7, keyHalfW * 2 - 14, keyH - 14);
+    ctx.strokeRect(cx - keyHalfW + 8, topY + 8, keyHalfW * 2 - 16, keyH - 16);
 
-    rCtx.fillStyle = '#484848';
+    rCtx.fillStyle = '#242424';
     rCtx.fillRect(cx - keyHalfW, topY, keyHalfW * 2, keyH);
 
-    // White key border
-    ctx.strokeStyle = 'rgba(248, 250, 252, 0.95)';
+    // Crisp warm cream-ivory court lines
+    ctx.strokeStyle = 'rgba(246, 241, 231, 0.95)';
     ctx.lineWidth = 4.5;
     ctx.strokeRect(cx - keyHalfW, topY, keyHalfW * 2, keyH);
 
@@ -417,8 +452,8 @@ export function createCourtFloorTextures(): {
   drawHalfCourtEnd(0, 1);
   drawHalfCourtEnd(26.21, -1);
 
-  // Full court outer white boundary & midcourt division line
-  ctx.strokeStyle = 'rgba(248, 250, 252, 0.95)';
+  // Full court outer warm-ivory boundary & midcourt division line
+  ctx.strokeStyle = 'rgba(246, 241, 231, 0.95)';
   ctx.lineWidth = 5;
   ctx.strokeRect(sideL, baseNear, sideR - sideL, baseFar - baseNear);
 
@@ -427,37 +462,48 @@ export function createCourtFloorTextures(): {
   ctx.lineTo(sideR, midCourtY);
   ctx.stroke();
 
-  // Center-court jump circle + HOOPVISION arena center emblem
-  ctx.fillStyle = 'rgba(17, 41, 82, 0.92)';
+  // Center-court jump circle + HOOPVISION championship emblem
+  ctx.fillStyle = 'rgba(22, 25, 34, 0.95)';
   ctx.beginPath();
   ctx.ellipse(cx, midCourtY, 2.2 * m2pxX, 2.2 * m2pxY, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = '#ff5c16';
+  ctx.strokeStyle = '#d4a259';
   ctx.lineWidth = 6;
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(248, 250, 252, 0.9)';
+  ctx.strokeStyle = 'rgba(246, 241, 231, 0.9)';
   ctx.lineWidth = 3.5;
   ctx.beginPath();
   ctx.ellipse(cx, midCourtY, 0.72 * m2pxX, 0.72 * m2pxY, 0, 0, Math.PI * 2);
   ctx.stroke();
 
   ctx.save();
-  ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+  ctx.fillStyle = 'rgba(246, 241, 231, 0.94)';
   ctx.font = '900 32px Inter, system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('HV', cx, midCourtY);
   ctx.restore();
 
-  // Baseline court lettering
+  // Baseline court lettering in muted warm gold-ivory
   ctx.save();
-  ctx.fillStyle = 'rgba(248, 250, 252, 0.32)';
+  ctx.fillStyle = 'rgba(212, 162, 89, 0.42)';
   ctx.font = '900 28px Inter, system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('HOOPVISION ARENA', cx, baseNear - 28);
   ctx.fillText('HOOPVISION ARENA', cx, baseFar + 46);
   ctx.restore();
+
+  // Subtle warm stadium overhead spotlight sheen across both shooting lanes + court-edge vignette
+  for (const spotZ of [2.4, 23.8]) {
+    const sy = worldToCanvasY(spotZ);
+    const pool = ctx.createRadialGradient(cx, sy, 20, cx, sy, 6.2 * m2pxX);
+    pool.addColorStop(0, 'rgba(255, 246, 224, 0.16)');
+    pool.addColorStop(0.55, 'rgba(255, 236, 200, 0.05)');
+    pool.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = pool;
+    ctx.fillRect(sideL, baseNear, sideR - sideL, baseFar - baseNear);
+  }
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -466,7 +512,10 @@ export function createCourtFloorTextures(): {
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.anisotropy = 2;
 
-  return { map, roughnessMap };
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.anisotropy = 2;
+
+  return { map, roughnessMap, bumpMap };
 }
 
 /**
@@ -494,21 +543,21 @@ export function createWallPaddingTextures(): {
 
   for (let i = 0; i < panels; i++) {
     const x = i * panelW;
-    // Cushioned vertical vinyl gradient per pad panel
+    // Matte architectural graphite-charcoal leather cushion per pad panel
     const g = ctx.createLinearGradient(x, 0, x + panelW, 0);
-    g.addColorStop(0, '#0d1b36');
-    g.addColorStop(0.15, '#172d58');
-    g.addColorStop(0.5, '#1d396e');
-    g.addColorStop(0.85, '#172d58');
-    g.addColorStop(1, '#0b162c');
+    g.addColorStop(0, '#101218');
+    g.addColorStop(0.15, '#1b1e28');
+    g.addColorStop(0.5, '#242834');
+    g.addColorStop(0.85, '#1b1e28');
+    g.addColorStop(1, '#0e1015');
     ctx.fillStyle = g;
     ctx.fillRect(x, 0, panelW, height);
 
     // Subtle vertical lighting falloff top-to-bottom
     const vg = ctx.createLinearGradient(0, 0, 0, height);
-    vg.addColorStop(0, 'rgba(255,255,255,0.08)');
+    vg.addColorStop(0, 'rgba(255,244,226,0.07)');
     vg.addColorStop(0.6, 'rgba(0,0,0,0)');
-    vg.addColorStop(1, 'rgba(0,0,0,0.32)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.36)');
     ctx.fillStyle = vg;
     ctx.fillRect(x, 0, panelW, height);
 
@@ -523,12 +572,13 @@ export function createWallPaddingTextures(): {
     bCtx.fillRect(x, 0, panelW, height);
   }
 
-  // Subtle horizontal sponsor/court stripe across lower-mid padding
-  ctx.fillStyle = 'rgba(249, 115, 22, 0.85)';
-  ctx.fillRect(0, 0, width, 12);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-  ctx.fillRect(0, height * 0.56, width, 3);
-  ctx.fillRect(0, height * 0.62, width, 3);
+  // Refined burnt-amber + champagne-gold upper trim stripe
+  ctx.fillStyle = 'rgba(217, 88, 38, 0.9)';
+  ctx.fillRect(0, 0, width, 10);
+  ctx.fillStyle = 'rgba(212, 162, 89, 0.55)';
+  ctx.fillRect(0, 12, width, 3);
+  ctx.fillStyle = 'rgba(246, 241, 231, 0.06)';
+  ctx.fillRect(0, height * 0.58, width, 2);
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -552,32 +602,32 @@ export function createArenaWallTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 0, height);
-  grad.addColorStop(0, '#090e1a');
-  grad.addColorStop(0.45, '#131c2e');
-  grad.addColorStop(1, '#0d1422');
+  grad.addColorStop(0, '#090a0f');
+  grad.addColorStop(0.45, '#151720');
+  grad.addColorStop(1, '#0e1017');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
   // Subtle vertical acoustic ribs & architectural beams
   for (let x = 0; x < width; x += 24) {
-    ctx.fillStyle = x % 96 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.018)';
+    ctx.fillStyle = x % 96 === 0 ? 'rgba(255,244,226,0.045)' : 'rgba(255,244,226,0.015)';
     ctx.fillRect(x, 0, 2, height);
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillStyle = 'rgba(0,0,0,0.24)';
     ctx.fillRect(x + 2, 0, 2, height);
   }
 
   // Horizontal structural stringers
   for (const y of [110, 250, 390]) {
-    ctx.fillStyle = 'rgba(255,255,255,0.035)';
+    ctx.fillStyle = 'rgba(212,162,89,0.04)';
     ctx.fillRect(0, y, width, 4);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
     ctx.fillRect(0, y + 4, width, 5);
   }
 
-  // Warm upper spotlight pool glow behind the hoop
-  const glow = ctx.createRadialGradient(width * 0.5, height * 0.35, 30, width * 0.5, height * 0.45, width * 0.42);
-  glow.addColorStop(0, 'rgba(251, 146, 60, 0.14)');
-  glow.addColorStop(0.5, 'rgba(56, 189, 248, 0.05)');
+  // Warm golden-amber spotlight pool glow behind the hoop
+  const glow = ctx.createRadialGradient(width * 0.5, height * 0.35, 30, width * 0.5, height * 0.45, width * 0.44);
+  glow.addColorStop(0, 'rgba(232, 165, 86, 0.14)');
+  glow.addColorStop(0.55, 'rgba(217, 88, 38, 0.05)');
   glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);
@@ -640,9 +690,9 @@ export function createBleacherTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
 
   const bg = ctx.createLinearGradient(0, 0, 0, height);
-  bg.addColorStop(0, '#070b14');
-  bg.addColorStop(0.45, '#111a2c');
-  bg.addColorStop(1, '#0b1220');
+  bg.addColorStop(0, '#090a0e');
+  bg.addColorStop(0.45, '#13151d');
+  bg.addColorStop(1, '#0d0f15');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
 
@@ -658,40 +708,44 @@ export function createBleacherTexture(): THREE.CanvasTexture {
     const depthAlpha = 0.42 + (r / rows) * 0.58;
 
     // Concrete riser step line
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
     ctx.fillRect(0, y0 + rowH - 5, width, 5);
-    ctx.fillStyle = `rgba(148, 163, 184, ${0.1 * depthAlpha})`;
+    ctx.fillStyle = `rgba(212, 162, 89, ${0.07 * depthAlpha})`;
     ctx.fillRect(0, y0, width, 2);
 
     for (let i = 0; i < seatsPerRow; i++) {
-      // Stair aisle every 11 seats with warm amber LED step markers
+      // Stair aisle every 11 seats with warm amber-gold LED step markers
       if (i % 11 === 5) {
-        ctx.fillStyle = '#090e18';
+        ctx.fillStyle = '#0a0b10';
         ctx.fillRect(i * seatW, y0, seatW, rowH);
-        ctx.fillStyle = `rgba(255, 118, 42, ${0.65 * depthAlpha})`;
+        ctx.fillStyle = `rgba(212, 162, 89, ${0.65 * depthAlpha})`;
         ctx.fillRect(i * seatW + 3, y0 + rowH - 8, seatW - 6, 3);
         continue;
       }
 
       const x = i * seatW + 1.5;
       const w = seatW - 3;
-      const shade = Math.floor((rand() - 0.5) * 16);
-      ctx.fillStyle = `rgba(${22 + shade}, ${36 + shade}, ${64 + shade}, ${depthAlpha})`;
+      const shade = Math.floor((rand() - 0.5) * 14);
+      // Warm matte charcoal arena seats (cohesive editorial backdrop!)
+      ctx.fillStyle = `rgba(${28 + shade}, ${31 + shade}, ${40 + shade}, ${depthAlpha})`;
       ctx.fillRect(x, y0 + 8, w, rowH - 14);
-      ctx.fillStyle = `rgba(226, 232, 240, ${0.14 * depthAlpha})`;
+      ctx.fillStyle = `rgba(246, 241, 231, ${0.09 * depthAlpha})`;
       ctx.fillRect(x + 1, y0 + 8, w - 2, 2);
 
-      // Realistic seated spectator silhouettes (~55% occupancy, richer near lower court rows)
+      // Tasteful muted prime-time arena crowd silhouettes (charcoal, ivory, burgundy, muted gold)
       if (rand() < 0.35 + (r / rows) * 0.3) {
-        const warmJersey = rand() > 0.72;
-        const sr = warmJersey ? 135 + Math.floor(rand() * 75) : 28 + Math.floor(rand() * 38);
-        const sg = warmJersey ? 55 + Math.floor(rand() * 45) : 38 + Math.floor(rand() * 42);
-        const sb = warmJersey ? 25 + Math.floor(rand() * 30) : 64 + Math.floor(rand() * 58);
-        ctx.fillStyle = `rgba(${sr}, ${sg}, ${sb}, ${0.58 * depthAlpha})`;
+        const roll = rand();
+        const [sr, sg, sb] =
+          roll > 0.82
+            ? [142, 62, 34] // muted burnt-amber jersey
+            : roll > 0.65
+              ? [136, 118, 92] // warm cream/tan jacket
+              : [36 + Math.floor(rand() * 24), 39 + Math.floor(rand() * 24), 48 + Math.floor(rand() * 26)];
+        ctx.fillStyle = `rgba(${sr}, ${sg}, ${sb}, ${0.56 * depthAlpha})`;
         ctx.beginPath();
         ctx.ellipse(x + w * 0.5, y0 + rowH * 0.64, w * 0.44, rowH * 0.3, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = `rgba(18, 22, 32, ${0.78 * depthAlpha})`;
+        ctx.fillStyle = `rgba(16, 17, 22, ${0.8 * depthAlpha})`;
         ctx.beginPath();
         ctx.arc(x + w * 0.5, y0 + rowH * 0.32, w * 0.24, 0, Math.PI * 2);
         ctx.fill();
@@ -701,12 +755,12 @@ export function createBleacherTexture(): THREE.CanvasTexture {
 
   // Two recessed arena tunnel entrances (vomitories) in the upper-mid seating bowl
   for (const tx of [width * 0.25, width * 0.75]) {
-    ctx.fillStyle = '#05080f';
+    ctx.fillStyle = '#06070a';
     ctx.fillRect(tx - 38, height * 0.14, 76, height * 0.34);
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+    ctx.strokeStyle = 'rgba(212, 162, 89, 0.28)';
     ctx.lineWidth = 3;
     ctx.strokeRect(tx - 38, height * 0.14, 76, height * 0.34);
-    ctx.fillStyle = 'rgba(255, 118, 42, 0.5)';
+    ctx.fillStyle = 'rgba(217, 88, 38, 0.55)';
     ctx.fillRect(tx - 34, height * 0.14 + 4, 68, 4);
   }
 

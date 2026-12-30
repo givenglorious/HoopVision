@@ -15,6 +15,7 @@ export interface ShotNotification {
   powerFeedback: PowerFeedback;
   releaseQuality: number;
   isGreenRelease: boolean;
+  isBuzzerBeater: boolean;
   timestampMs: number;
 }
 
@@ -34,6 +35,7 @@ export interface GameSnapshot {
   streak: number;
   bestStreak: number;
   isNewBest: boolean;
+  buzzerBeaterMade: boolean;
   notification: ShotNotification | null;
   greenFlash: GreenReleaseFlash | null;
 }
@@ -71,6 +73,7 @@ export function createInitialGameSnapshot(bestScore = loadBestScore()): GameSnap
     streak: 0,
     bestStreak: 0,
     isNewBest: false,
+    buzzerBeaterMade: false,
     notification: null,
     greenFlash: null,
   };
@@ -87,6 +90,7 @@ export function startNewRound(prev: GameSnapshot): GameSnapshot {
     streak: 0,
     bestStreak: 0,
     isNewBest: false,
+    buzzerBeaterMade: false,
     notification: null,
     greenFlash: null,
   };
@@ -114,9 +118,9 @@ export function recordShotAttempt(
 
 export function classifyPowerFeedback(
   powerNormalized: number,
-  difficulty: ShotDifficulty = 'pro',
+  difficulty: ShotDifficulty = 'medium',
 ): PowerFeedback {
-  const preset = DIFFICULTY_PRESETS[difficulty] ?? DIFFICULTY_PRESETS.pro;
+  const preset = DIFFICULTY_PRESETS[difficulty] ?? DIFFICULTY_PRESETS.medium;
   if (powerNormalized < preset.sweetSpotMin) return 'TOO SOFT';
   if (powerNormalized > preset.sweetSpotMax) return 'TOO STRONG';
   return 'PERFECT';
@@ -127,7 +131,7 @@ export function applyShotOutcome(
   outcome: ShotOutcome,
   nowMs: number,
   shotPowerNormalized = 0.5,
-  difficulty: ShotDifficulty = 'pro',
+  difficulty: ShotDifficulty = 'medium',
   releaseQuality = 0,
   isGreenRelease = false,
 ): GameSnapshot {
@@ -140,6 +144,8 @@ export function applyShotOutcome(
   }
 
   const nextStreak = outcome.made ? prev.streak + 1 : 0;
+  // Real NBA buzzer beater: basket scored with <= 2.5s left OR released before 0:00 while ball was in flight!
+  const isBuzzerBeater = outcome.made && prev.timeRemaining <= 2.5;
   return {
     ...prev,
     score: newScore,
@@ -148,6 +154,7 @@ export function applyShotOutcome(
     streak: nextStreak,
     bestStreak: Math.max(prev.bestStreak, nextStreak),
     isNewBest: prev.isNewBest || isNewBest,
+    buzzerBeaterMade: prev.buzzerBeaterMade || isBuzzerBeater,
     notification: {
       id: outcome.shotId,
       classification: outcome.classification,
@@ -157,19 +164,25 @@ export function applyShotOutcome(
       powerFeedback: classifyPowerFeedback(shotPowerNormalized, difficulty),
       releaseQuality,
       isGreenRelease,
+      isBuzzerBeater,
       timestampMs: nowMs,
     },
   };
 }
 
-export function tickRoundTimer(prev: GameSnapshot, dtSeconds: number): GameSnapshot {
+export function tickRoundTimer(
+  prev: GameSnapshot,
+  dtSeconds: number,
+  ballInFlight = false,
+): GameSnapshot {
   if (prev.phase !== 'playing') return prev;
   const nextTime = Math.max(0, prev.timeRemaining - dtSeconds);
   if (nextTime <= 0) {
+    // Authentic NBA rule: if a shot is already in the air at 0:00, keep play live until it lands!
     return {
       ...prev,
       timeRemaining: 0,
-      phase: 'gameover',
+      phase: ballInFlight ? 'playing' : 'gameover',
     };
   }
   return {

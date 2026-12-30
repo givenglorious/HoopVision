@@ -150,6 +150,20 @@ describe('Phase 4 — Hoop Collision Detection, Pass-Through Scoring & Arcade Ro
     game = tickRoundTimer(game, 60.1);
     expect(game.timeRemaining).toBe(0);
     expect(game.phase).toBe('gameover');
+
+    // NBA Buzzer Beater rule: ball already in flight at 0:00 stays live until it resolves!
+    let clutch = startNewRound(createInitialGameSnapshot(0));
+    clutch = tickRoundTimer(clutch, 60.0, true);
+    expect(clutch.timeRemaining).toBe(0);
+    expect(clutch.phase).toBe('playing');
+    clutch = applyShotOutcome(
+      clutch,
+      { shotId: 9, made: true, points: 2, classification: 'SWISH' },
+      3000,
+    );
+    expect(clutch.buzzerBeaterMade).toBe(true);
+    expect(clutch.notification?.isBuzzerBeater).toBe(true);
+    expect(clutch.score).toBe(2);
   });
 
   it('calibrates 50% power to exact physical SWISH across release heights while 20% misses short and 85% misses long', () => {
@@ -166,10 +180,10 @@ describe('Phase 4 — Hoop Collision Detection, Pass-Through Scoring & Arcade Ro
       const pitchRad = (c.pitchDeg * Math.PI) / 180;
       const ideal = solveIdealLaunchSpeed(c.pos, pitchRad);
 
-      // Easy Arcade preset: forgiving 36%..64% makes cleanly while 15% misses short and 100% misses long!
-      const arcadeSpan = DIFFICULTY_PRESETS.arcade.speedSpan;
-      for (const pMake of [0.36, 0.5, 0.64]) {
-        const vMake = ideal + computeLaunchSpeedOffset(pMake, arcadeSpan);
+      // Easy preset: forgiving 38%..62% makes cleanly while 15% misses short and 100% misses long!
+      const easySpan = DIFFICULTY_PRESETS.easy.speedSpan;
+      for (const pMake of [0.38, 0.5, 0.62]) {
+        const vMake = ideal + computeLaunchSpeedOffset(pMake, easySpan);
         const resMake = simulateShot(physics, scoring, shotId++, c.pos, {
           x: 0,
           y: vMake * Math.sin(pitchRad),
@@ -180,7 +194,7 @@ describe('Phase 4 — Hoop Collision Detection, Pass-Through Scoring & Arcade Ro
       }
 
       // 15% power -> genuine MISS (too soft)
-      const v15 = ideal + computeLaunchSpeedOffset(0.15, arcadeSpan);
+      const v15 = ideal + computeLaunchSpeedOffset(0.15, easySpan);
       const res15 = simulateShot(physics, scoring, shotId++, c.pos, {
         x: 0,
         y: v15 * Math.sin(pitchRad),
@@ -189,8 +203,8 @@ describe('Phase 4 — Hoop Collision Detection, Pass-Through Scoring & Arcade Ro
       expect(res15).toHaveLength(1);
       expect(res15[0].made).toBe(false);
 
-      // 100% power -> genuine MISS even on Easy Arcade preset (too hard — still logical!)
-      const v100 = ideal + computeLaunchSpeedOffset(1.0, arcadeSpan);
+      // 100% power -> genuine MISS even on Easy preset (too hard — still logical!)
+      const v100 = ideal + computeLaunchSpeedOffset(1.0, easySpan);
       const res100 = simulateShot(physics, scoring, shotId++, c.pos, {
         x: 0,
         y: v100 * Math.sin(pitchRad),

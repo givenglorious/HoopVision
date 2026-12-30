@@ -7,7 +7,11 @@ import {
   sanitizePlayerName,
   type PlayerProfile,
 } from '../game/LeaderboardService';
-import type { PlayerSettings } from '../game/PlayerSettings';
+import {
+  DIFFICULTY_PRESETS,
+  type PlayerSettings,
+  type ShotDifficulty,
+} from '../game/PlayerSettings';
 
 interface MainMenuProps {
   bestScore: number;
@@ -18,6 +22,7 @@ interface MainMenuProps {
   calibration: CalibrationProfile;
   settings: PlayerSettings;
   onChangeProfile: (profile: PlayerProfile) => void;
+  onSelectDifficulty: (difficulty: ShotDifficulty) => void;
   onPlay: () => void;
   onOpenLeaderboard: () => void;
   onOpenCalibration: () => void;
@@ -35,7 +40,9 @@ export function MainMenu({
   webcamStatus,
   trackerStatus,
   calibration,
+  settings,
   onChangeProfile,
+  onSelectDifficulty,
   onPlay,
   onOpenLeaderboard,
   onOpenCalibration,
@@ -113,7 +120,7 @@ export function MainMenu({
           HOOP<span className="text-[#ff5c16]">VISION</span>
         </h1>
         <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.38em] text-white/50">
-          v1.01 Beta
+          v1.02 Beta
         </p>
 
         {/* Borderless hairline check-in (no bulky boxed card) */}
@@ -184,6 +191,34 @@ export function MainMenu({
             {locateHint && (
               <p className="mt-1 text-[10px] text-white/45">{locateHint}</p>
             )}
+          </div>
+
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-white/50">
+              Difficulty
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {(['easy', 'medium', 'hard'] as const).map((level) => {
+                const active = settings.difficulty === level;
+                const preset = DIFFICULTY_PRESETS[level];
+                return (
+                  <button
+                    key={level}
+                    type="button"
+                    onClick={() => onSelectDifficulty(level)}
+                    className={`cursor-pointer border py-1.5 text-center transition ${
+                      active
+                        ? 'border-[#ff5c16] bg-[#ff5c16]/20 text-white'
+                        : 'border-white/15 bg-black/25 text-white/55 hover:border-white/35 hover:text-white'
+                    }`}
+                  >
+                    <div className="text-[11px] font-extrabold uppercase tracking-[0.16em]">
+                      {preset.label}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="pt-2">

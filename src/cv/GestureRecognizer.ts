@@ -100,9 +100,9 @@ function applyDeadzone(v: number, deadzone: number): number {
 export function computeLaunchSpeedOffset(powerNormalized: number, speedSpan: number): number {
   const dp = powerNormalized - 0.5;
   // Smooth cubic S-curve calibrated to real 3D rim clearance:
-  // 34-66% lands cleanly in the swish/soft-rim zone, 26-33%/67-76% rattles/orbits the rim,
+  // 38-62% lands cleanly in the swish/soft-rim zone, 30-37%/63-72% rattles/orbits the rim,
   // and <25% or >82% produces genuine logical short/overthrow misses.
-  return dp * (0.12 + 3.52 * dp * dp) * speedSpan;
+  return dp * (0.18 + 3.28 * dp * dp) * speedSpan;
 }
 
 export function solveIdealLaunchSpeed(
@@ -404,7 +404,7 @@ export class GestureRecognizer {
     settings: PlayerSettings = DEFAULT_PLAYER_SETTINGS,
   ): GestureOutput {
     const dominantHand: HandSide = settings.shootingHand;
-    const difficulty = DIFFICULTY_PRESETS[settings.difficulty] ?? DIFFICULTY_PRESETS.pro;
+    const difficulty = DIFFICULTY_PRESETS[settings.difficulty] ?? DIFFICULTY_PRESETS.medium;
 
     let triggeredShot: ShotImpulse | null = null;
     let upwardVelocity = 0;
@@ -774,7 +774,7 @@ export class GestureRecognizer {
     }
 
     const aimOffset = { ...this.stableAimOffset };
-    const targetX = aimOffset.x * this.config.maxTargetOffsetX;
+    const targetX = aimOffset.x * this.config.maxTargetOffsetX * difficulty.aimScale;
 
     // Keep hands smoothly aligned with stable aim pocket
     const handsCenter3D: Vec3 = {
@@ -798,8 +798,8 @@ export class GestureRecognizer {
     const computeVelocityPower = (drive: number): number => {
       // Calibrated on deduplicated ~22Hz camera frames:
       // Soft flip ~0.34 -> 22%, Relaxed shot ~0.62 -> 48% (Green!), Athletic ~0.85 -> 68%, Explosive 1.2+ -> 100%
-      const dMin = wristSnap.hasPosture ? 0.06 : this.config.powerDriveMin;
-      const dMax = wristSnap.hasPosture ? 1.06 : this.config.powerDriveMax;
+      const dMin = wristSnap.hasPosture ? 0.08 : this.config.powerDriveMin;
+      const dMax = wristSnap.hasPosture ? 1.12 : this.config.powerDriveMax;
       return clamp((drive - dMin) / (dMax - dMin), 0, 1);
     };
 
@@ -837,12 +837,12 @@ export class GestureRecognizer {
     const notDroppingDown =
       dropFromApex <= 0.065 && lastStepDrop <= 0.052 && recentNetUp >= -0.055;
     const hasOneMotionLift =
-      motionLift >= 0.022 ||
-      bestUpDisp >= 0.018 ||
-      (motionLift >= 0.012 && forwardPushVelocity * settings.shotSensitivity >= 0.3);
+      motionLift >= 0.028 ||
+      bestUpDisp >= 0.022 ||
+      (motionLift >= 0.016 && forwardPushVelocity * settings.shotSensitivity >= 0.34);
     const hasArmingLift =
       hasOneMotionLift ||
-      bestUpDisp >= 0.012 ||
+      bestUpDisp >= 0.014 ||
       (wristSnap.peakFingerUp >= 0.62 && wristSnap.currentFingerUp <= 0.28);
 
     // Stage 1 (Arm): wrist begins clearly breaking downward/forward from cocked pose (never on glitch rebound!)
@@ -851,28 +851,28 @@ export class GestureRecognizer {
       !isFingerReboundingUp &&
       notDroppingDown &&
       hasArmingLift &&
-      wristSnap.peakFingerUp >= 0.32 &&
-      wristSnap.currentFingerUp <= 0.62 &&
-      wristSnap.snapDrop >= 0.16 &&
-      wristSnap.snapVel * settings.shotSensitivity >= 1.1;
+      wristSnap.peakFingerUp >= 0.35 &&
+      wristSnap.currentFingerUp <= 0.6 &&
+      wristSnap.snapDrop >= 0.18 &&
+      wristSnap.snapVel * settings.shotSensitivity >= 1.25;
 
     // Stage 2 (Confirm): hand genuinely reached end-of-motion gooseneck follow-through (Photo 4)
     const isOneMotionGooseneck =
       isGooseneckArming &&
       hasOneMotionLift &&
-      wristSnap.currentFingerUp <= 0.48 &&
-      wristSnap.snapDrop >= 0.24 &&
-      wristSnap.snapVel * settings.shotSensitivity >= 1.15;
+      wristSnap.currentFingerUp <= 0.46 &&
+      wristSnap.snapDrop >= 0.28 &&
+      wristSnap.snapVel * settings.shotSensitivity >= 1.3;
 
     // Also allow deliberate set-point wrist snap after holding still to aim at Photo 3
-    // (must break deeply from clearly cocked >= 0.62 down to full gooseneck <= 0.24 without dropping to lap)
+    // (must break deeply from clearly cocked >= 0.64 down to full gooseneck <= 0.22 without dropping to lap)
     const isSteadyAimFullSnap =
       isGooseneckArming &&
       dropFromApex <= 0.048 &&
-      wristSnap.peakFingerUp >= 0.62 &&
-      wristSnap.currentFingerUp <= 0.24 &&
-      wristSnap.snapDrop >= 0.48 &&
-      wristSnap.snapVel * settings.shotSensitivity >= 1.45;
+      wristSnap.peakFingerUp >= 0.64 &&
+      wristSnap.currentFingerUp <= 0.22 &&
+      wristSnap.snapDrop >= 0.52 &&
+      wristSnap.snapVel * settings.shotSensitivity >= 1.65;
 
     const isGooseneckWristFlick = isOneMotionGooseneck || isSteadyAimFullSnap;
 

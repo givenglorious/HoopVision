@@ -29,7 +29,7 @@ export function ShotTuningDrawer({
 }: ShotTuningDrawerProps) {
   if (!isOpen) return null;
 
-  const difficulties: ShotDifficulty[] = ['arcade', 'pro', 'simulation'];
+  const difficulties: ShotDifficulty[] = ['easy', 'medium', 'hard'];
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-black/50 backdrop-blur-[2px]">
@@ -57,7 +57,7 @@ export function ShotTuningDrawer({
         </div>
 
         {/* Body */}
-        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+        <div className="hv-scroll flex-1 space-y-5 px-5 py-5">
           {/* 1. Dominant Shooting Hand Lock */}
           <section>
             <div className="flex items-center justify-between">
@@ -124,10 +124,10 @@ export function ShotTuningDrawer({
             </div>
           </section>
 
-          {/* 3. Sweet-Spot Difficulty Preset */}
+          {/* 3. Difficulty Preset (Easy / Medium / Hard) */}
           <section>
             <label className="text-xs font-bold uppercase tracking-wider text-slate-300">
-              Power Forgiveness
+              Difficulty
             </label>
             <div className="mt-2 grid grid-cols-3 gap-2">
               {difficulties.map((key) => {

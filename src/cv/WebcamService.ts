@@ -49,6 +49,38 @@ export function mapMediaError(err: unknown): WebcamError {
   };
 }
 
+const PHONE_CAMERA_RE =
+  /phone\s*link|link\s*to\s*windows|iphone|ipad|android|galaxy|pixel|xiaomi|redmi|oppo|vivo|realme|oneplus|samsung|droidcam|iriun|camo|epoccam|continuity|mobile|handphone|smartphone|obs\s*virtual|snap\s*camera|virtual\s*cam/i;
+
+const LAPTOP_CAMERA_RE =
+  /integrated|built-?in|internal|truevision|wide\s*vision|easycamera|hd\s*(user|webcam|camera)|usb\s*video|webcam|facetime|chicony|realtek|bison|sunplus|quanta|lenovo|asus|acer|dell|msi/i;
+
+/**
+ * Picks the laptop's built-in/wired webcam over Windows Phone Link / DroidCam / iPhone virtual cameras.
+ * Returns null when device labels are not yet exposed or only phone cameras are present.
+ */
+export function selectLaptopCameraDeviceId(
+  devices: ReadonlyArray<{ kind: string; deviceId: string; label: string }>,
+): string | null {
+  const cameras = devices.filter((d) => d.kind === 'videoinput' && d.deviceId && d.label.trim());
+  if (cameras.length === 0) return null;
+
+  let bestId: string | null = null;
+  let bestScore = -Infinity;
+
+  for (const cam of cameras) {
+    const label = cam.label.trim();
+    if (PHONE_CAMERA_RE.test(label)) continue;
+    const score = LAPTOP_CAMERA_RE.test(label) ? 50 : 10;
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = cam.deviceId;
+    }
+  }
+
+  return bestId;
+}
+
 export class WebcamService {
   private stream: MediaStream | null = null;
   private status: WebcamStatus = 'idle';
@@ -66,6 +98,30 @@ export class WebcamService {
     return this.stream;
   }
 
+  private async requestVideoStream(deviceId?: string | null): Promise<MediaStream> {
+    const baseVideo: MediaTrackConstraints = {
+      // Native 4:3 full-FOV 320x240 (4x fewer pixels uploaded to GPU than 640x480,
+      // while still sharper than MediaPipe's internal 224x224 landmark network!)
+      width: { ideal: 320 },
+      height: { ideal: 240 },
+      frameRate: { ideal: 30, max: 30 },
+      ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' }),
+    };
+
+    try {
+      return await navigator.mediaDevices.getUserMedia({ video: baseVideo, audio: false });
+    } catch (constraintErr) {
+      const name = (constraintErr as { name?: string })?.name;
+      if (name === 'OverconstrainedError') {
+        return navigator.mediaDevices.getUserMedia({
+          video: deviceId ? { deviceId: { exact: deviceId } } : true,
+          audio: false,
+        });
+      }
+      throw constraintErr;
+    }
+  }
+
   public async start(videoElement: HTMLVideoElement): Promise<WebcamStartResult> {
     this.stop();
     this.status = 'requesting';
@@ -79,25 +135,27 @@ export class WebcamService {
     }
 
     try {
-      let stream: MediaStream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: 'user',
-            // Native 4:3 full-FOV 320x240 (4x fewer pixels uploaded to GPU than 640x480,
-            // while still sharper than MediaPipe's internal 224x224 landmark network!)
-            width: { ideal: 320 },
-            height: { ideal: 240 },
-            frameRate: { ideal: 30, max: 30 },
-          },
-          audio: false,
-        });
-      } catch (constraintErr) {
-        const name = (constraintErr as { name?: string })?.name;
-        if (name === 'OverconstrainedError') {
-          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-        } else {
-          throw constraintErr;
+      // 1. If device labels are already unlocked, directly target the laptop webcam (skip phone/virtual cams!)
+      let preferredId: string | null = null;
+      if (typeof navigator.mediaDevices.enumerateDevices === 'function') {
+        const preDevices = await navigator.mediaDevices.enumerateDevices();
+        preferredId = selectLaptopCameraDeviceId(preDevices);
+      }
+
+      let stream = await this.requestVideoStream(preferredId);
+
+      // 2. After permission unlocks labels, if OS defaulted to a phone/virtual camera (e.g. Phone Link / DroidCam)
+      //    while a real laptop camera exists, immediately switch to the laptop camera!
+      if (typeof navigator.mediaDevices.enumerateDevices === 'function') {
+        const activeTrack = stream.getVideoTracks()[0];
+        const activeLabel = activeTrack?.label ?? '';
+        const activeId = activeTrack?.getSettings?.().deviceId ?? null;
+        const postDevices = await navigator.mediaDevices.enumerateDevices();
+        const laptopId = selectLaptopCameraDeviceId(postDevices);
+
+        if (laptopId && laptopId !== activeId && (!preferredId || PHONE_CAMERA_RE.test(activeLabel))) {
+          for (const t of stream.getTracks()) t.stop();
+          stream = await this.requestVideoStream(laptopId);
         }
       }
 

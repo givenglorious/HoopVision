@@ -299,7 +299,7 @@ export const GameHUD = memo(function GameHUD({
         </div>
       )}
 
-      {/* CENTER-TOP SHOT OUTCOME TOAST */}
+      {/* CENTER-TOP SHOT OUTCOME TOAST (with special golden-red NBA BUZZER BEATER callout!) */}
       {showNotification && game.notification && (
         <div
           key={game.notification.id}
@@ -307,28 +307,39 @@ export const GameHUD = memo(function GameHUD({
         >
           <div
             className={`rounded-xl border px-5 py-2 text-center shadow-2xl ${
-              game.notification.made
-                ? 'border-emerald-400/50 bg-[#071a12]/94 text-emerald-100'
-                : 'border-white/15 bg-[#090d16]/94 text-slate-200'
+              game.notification.isBuzzerBeater
+                ? 'border-amber-400/80 bg-gradient-to-b from-[#331008]/96 to-[#140906]/96 text-amber-100 shadow-[0_0_32px_rgba(255,92,22,0.55)]'
+                : game.notification.made
+                  ? 'border-emerald-400/50 bg-[#071a12]/94 text-emerald-100'
+                  : 'border-white/15 bg-[#090d16]/94 text-slate-200'
             }`}
           >
+            {game.notification.isBuzzerBeater && (
+              <div className="mb-0.5 text-[10px] font-black uppercase tracking-[0.28em] text-[#ff7b3a]">
+                Clutch At The Horn
+              </div>
+            )}
             <div className="font-display text-3xl font-black uppercase leading-none tracking-wider">
-              {game.notification.made && game.notification.isGreenRelease ? 'GREEN ' : ''}
-              {game.notification.classification}
-              {game.notification.made ? ` +${game.notification.points}` : ''}
+              {game.notification.isBuzzerBeater
+                ? `BUZZER BEATER! +${game.notification.points}`
+                : `${game.notification.made && game.notification.isGreenRelease ? 'GREEN ' : ''}${game.notification.classification}${game.notification.made ? ` +${game.notification.points}` : ''}`}
             </div>
             <div
               className={`mt-1 text-[11px] font-bold tracking-wider ${
-                game.notification.isGreenRelease || game.notification.powerFeedback === 'PERFECT'
-                  ? 'text-emerald-300'
-                  : game.notification.powerFeedback === 'TOO SOFT'
-                    ? 'text-sky-300'
-                    : 'text-orange-300'
+                game.notification.isBuzzerBeater
+                  ? 'text-amber-300'
+                  : game.notification.isGreenRelease || game.notification.powerFeedback === 'PERFECT'
+                    ? 'text-emerald-300'
+                    : game.notification.powerFeedback === 'TOO SOFT'
+                      ? 'text-sky-300'
+                      : 'text-orange-300'
               }`}
             >
-              {game.notification.isGreenRelease
-                ? `GREEN RELEASE • ${game.notification.releaseQuality}%`
-                : `${game.notification.powerFeedback} POWER • ${game.notification.powerPct}%`}
+              {game.notification.isBuzzerBeater
+                ? `${game.notification.classification}${game.notification.isGreenRelease ? ` • GREEN ${game.notification.releaseQuality}%` : ''}`
+                : game.notification.isGreenRelease
+                  ? `GREEN RELEASE • ${game.notification.releaseQuality}%`
+                  : `${game.notification.powerFeedback} POWER • ${game.notification.powerPct}%`}
             </div>
           </div>
         </div>
@@ -423,6 +434,11 @@ export const GameHUD = memo(function GameHUD({
       {game.phase === 'gameover' && (
         <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md border border-white/12 bg-[#080b12]/97 p-7 text-center shadow-2xl">
+            {game.buzzerBeaterMade && (
+              <div className="mb-1.5 text-[10px] font-black uppercase tracking-[0.28em] text-amber-300">
+                Buzzer Beater Finish
+              </div>
+            )}
             {game.isNewBest && (
               <div className="mb-2 text-[10px] font-bold uppercase tracking-[0.28em] text-[#ff5c16]">
                 New Personal Best

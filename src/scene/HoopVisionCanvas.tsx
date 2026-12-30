@@ -56,7 +56,7 @@ interface HoopVisionCanvasProps {
     isGreenRelease: boolean,
   ) => void;
   onTelemetry: (telemetry: HudTelemetry) => void;
-  onTickRound: (dtSeconds: number) => void;
+  onTickRound: (dtSeconds: number, ballInFlight: boolean) => void;
 }
 
 function createDefaultGestureOutput(shootingSide: PlayerSettings['shootingHand']): GestureOutput {
@@ -246,7 +246,7 @@ function SimulationScene({
 }: HoopVisionCanvasProps) {
   const ballMeshRef = useRef<THREE.Mesh | null>(null);
   const ballShadowRef = useRef<THREE.Mesh | null>(null);
-  const netSwayRef = useRef({ intensity: 0, dirX: 0, dirZ: 0 });
+  const netSwayRef = useRef({ intensity: 0, dirX: 0, dirZ: 0, splashAge: 10 });
   const rimShakeRef = useRef(0);
   const ballFlightRef = useRef<{ inFlight: boolean; x: number; y: number }>({
     inFlight: false,
@@ -308,6 +308,8 @@ function SimulationScene({
   const swishPlayedShotIdRef = useRef(-1);
   const wasOnTargetRef = useRef(false);
   const lastAimLockSfxMsRef = useRef(0);
+  const lastSneakerAimXRef = useRef(0);
+  const lastSneakerSfxMsRef = useRef(0);
 
   useEffect(() => {
     physicsRef.current.holdAt(COURT.HOLD_BASE_POS);
@@ -334,19 +336,21 @@ function SimulationScene({
     const recognizer = gestureRef.current;
     const curSettings = settingsRef.current;
 
+    const body = physics.getState();
+
     if (gamePhase === 'playing') {
       timerAccumRef.current += dt;
-      if (timerAccumRef.current >= 1.0) {
-        onTickRound(timerAccumRef.current);
+      const tickStep = timeSeconds <= 5 ? 0.25 : 1.0;
+      if (timerAccumRef.current >= tickStep) {
+        onTickRound(timerAccumRef.current, body.isInFlight);
         timerAccumRef.current = 0;
       }
     } else {
       timerAccumRef.current = 0;
     }
 
-    const body = physics.getState();
-    // Never lock out shooting during gentle visual transitions — ready the instant ball isn't flying!
-    const canShootNow = gamePhase === 'playing' && !body.isInFlight;
+    // Never lock out shooting during gentle visual transitions; lock new releases only after 0:00 buzzer!
+    const canShootNow = gamePhase === 'playing' && timeSeconds > 0 && !body.isInFlight;
 
     const gOut = recognizer.update(
       latestFrameRef.current,
@@ -370,6 +374,20 @@ function SimulationScene({
       soundEngine.playLeatherGrip();
     }
     prevGestureStateRef.current = gOut.state;
+
+    // Occasional realistic sneaker pivot chirp when shifting aim noticeably across the court
+    if (
+      gamePhase === 'playing' &&
+      gOut.state === 'AIMING' &&
+      Math.abs(gOut.aimOffset.x - lastSneakerAimXRef.current) > 0.22 &&
+      nowMs - lastSneakerSfxMsRef.current > 2800
+    ) {
+      lastSneakerAimXRef.current = gOut.aimOffset.x;
+      lastSneakerSfxMsRef.current = nowMs;
+      soundEngine.playSneakerSqueak();
+    } else if (!isGrippingNow) {
+      lastSneakerAimXRef.current = gOut.aimOffset.x;
+    }
 
     if (gOut.triggeredShot && canShootNow) {
       const shot = gOut.triggeredShot;
@@ -438,9 +456,10 @@ function SimulationScene({
               soundEngine.playSwish(!currentBody.hitRim);
             }
             netSwayRef.current = {
-              intensity: 1,
-              dirX: THREE.MathUtils.clamp(currentBody.velocity.x * 0.25, -1, 1),
-              dirZ: THREE.MathUtils.clamp(currentBody.velocity.z * 0.25, -1, 1),
+              intensity: currentBody.hitRim ? 0.95 : 1.32,
+              dirX: THREE.MathUtils.clamp(currentBody.velocity.x * 0.35, -1, 1),
+              dirZ: THREE.MathUtils.clamp(currentBody.velocity.z * 0.35, -1, 1),
+              splashAge: 0,
             };
           }
         }
@@ -451,7 +470,14 @@ function SimulationScene({
         waitingForBallResolutionRef.current = false;
         resolvedAtMsRef.current = nowMs;
         if (outcome.made) {
-          netSwayRef.current = { intensity: 1.25, dirX: 0, dirZ: -0.5 };
+          if (netSwayRef.current.splashAge > 0.12) {
+            netSwayRef.current = {
+              intensity: currentBody.hitRim ? 1.0 : 1.35,
+              dirX: THREE.MathUtils.clamp(currentBody.velocity.x * 0.3, -1, 1),
+              dirZ: -0.55,
+              splashAge: 0,
+            };
+          }
           // Only trigger swish if net contact didn't already play it for this exact shot (zero overlap!)
           if (swishPlayedShotIdRef.current !== outcome.shotId) {
             swishPlayedShotIdRef.current = outcome.shotId;
@@ -623,7 +649,11 @@ function SimulationScene({
         timeSeconds={timeSeconds}
         streak={streak}
       />
-      <BasketballHoop netSwayRef={netSwayRef} rimShakeRef={rimShakeRef} />
+      <BasketballHoop
+        netSwayRef={netSwayRef}
+        rimShakeRef={rimShakeRef}
+        buzzerLit={gamePhase !== 'menu' && timeSeconds === 0}
+      />
       <BasketballMesh ref={ballMeshRef} />
       <GreenShotEffect effectRef={greenEffectRef} />
       {/* Dynamic floor contact shadow following the basketball (zero shadow-pass GPU overhead!) */}

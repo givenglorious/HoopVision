@@ -134,10 +134,23 @@ export function App() {
 
   const prevPhaseRef = useRef(game.phase);
   const lastClutchSecondRef = useRef(-1);
+  const buzzerPlayedRef = useRef(false);
+  const pendingGameOverTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pendingGameOverTimerRef.current !== null) {
+        window.clearTimeout(pendingGameOverTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (prevPhaseRef.current === 'playing' && game.phase === 'gameover') {
-      soundEngineRef.current.playBuzzer();
+      if (!buzzerPlayedRef.current) {
+        buzzerPlayedRef.current = true;
+        soundEngineRef.current.playBuzzer();
+      }
 
       const runId = activeRunIdRef.current;
       const cleanName = playerProfile.name.trim();
@@ -176,7 +189,7 @@ export function App() {
     playerProfile.location,
   ]);
 
-  // Adrenaline heartbeat + countdown tick during final 10 seconds
+  // Adrenaline breathing + racing heartbeat during final 10 seconds, plus NBA horn right at 0:00
   const ceilSec = Math.ceil(game.timeRemaining);
   useEffect(() => {
     if (game.phase === 'playing' && ceilSec <= 10 && ceilSec >= 1) {
@@ -185,7 +198,11 @@ export function App() {
         soundEngineRef.current.playClutchTick(ceilSec);
       }
     }
-  }, [game.phase, ceilSec]);
+    if (game.phase === 'playing' && game.timeRemaining <= 0 && !buzzerPlayedRef.current) {
+      buzzerPlayedRef.current = true;
+      soundEngineRef.current.playBuzzer();
+    }
+  }, [game.phase, ceilSec, game.timeRemaining]);
 
   const handleStartRound = useCallback(async () => {
     soundEngineRef.current.unlock();
@@ -193,9 +210,15 @@ export function App() {
       const ok = await startCameraAndTracking();
       if (!ok) return;
     }
+    if (pendingGameOverTimerRef.current !== null) {
+      window.clearTimeout(pendingGameOverTimerRef.current);
+      pendingGameOverTimerRef.current = null;
+    }
+    buzzerPlayedRef.current = false;
     activeRunIdRef.current = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     setRoundNonce((n) => n + 1);
     setGame((prev) => startNewRound(prev));
+    soundEngineRef.current.playTipOffWhistle();
   }, [webcamStatus, trackerStatus, startCameraAndTracking]);
 
   const handleOpenCalibration = useCallback(() => {
@@ -245,9 +268,31 @@ export function App() {
           isGreenRelease,
         );
         if (outcome.made) {
-          soundEngineRef.current.playScoreChime(next.streak);
+          if (next.notification?.isBuzzerBeater) {
+            soundEngineRef.current.playBuzzerBeater();
+          } else {
+            soundEngineRef.current.playScoreChime(
+              next.streak,
+              outcome.classification === 'BANK SHOT',
+            );
+          }
         } else if (outcome.classification === 'RIM OUT') {
           soundEngineRef.current.playRimOutSigh();
+        }
+
+        // If the clock already expired while this final shot was in the air, hold briefly so
+        // the player enjoys the splash & "BUZZER BEATER!" banner before Final Buzzer opens!
+        if (prev.phase === 'playing' && prev.timeRemaining <= 0) {
+          if (pendingGameOverTimerRef.current !== null) {
+            window.clearTimeout(pendingGameOverTimerRef.current);
+          }
+          pendingGameOverTimerRef.current = window.setTimeout(
+            () => {
+              pendingGameOverTimerRef.current = null;
+              setGame((cur) => (cur.phase === 'playing' ? { ...cur, phase: 'gameover' } : cur));
+            },
+            outcome.made ? 1650 : 650,
+          );
         }
         return next;
       });
@@ -255,10 +300,13 @@ export function App() {
     [],
   );
 
-  const handleTickRound = useCallback((dtSeconds: number) => {
+  const handleTickRound = useCallback((dtSeconds: number, ballInFlight: boolean) => {
     setGame((prev) => {
       if (prev.phase !== 'playing') return prev;
-      return tickRoundTimer(prev, dtSeconds);
+      if (prev.timeRemaining <= 0 && pendingGameOverTimerRef.current !== null) {
+        return prev;
+      }
+      return tickRoundTimer(prev, dtSeconds, ballInFlight);
     });
   }, []);
 
@@ -327,6 +375,7 @@ export function App() {
           calibration={calibration}
           settings={settings}
           onChangeProfile={handleChangeProfile}
+          onSelectDifficulty={(difficulty) => handleUpdateSettings({ difficulty })}
           onPlay={handleStartRound}
           onOpenLeaderboard={handleOpenLeaderboard}
           onOpenCalibration={handleOpenCalibration}

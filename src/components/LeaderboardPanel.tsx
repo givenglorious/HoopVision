@@ -159,23 +159,23 @@ export function LeaderboardPanel({
           )}
         </div>
 
-        {/* Table Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-3">
+        {/* Table Body (sleek Y-scroll only, zero X-overflow) */}
+        <div className="hv-scroll flex-1 px-5 py-3 sm:px-6">
           {tab === 'leaders' ? (
             sortedPlayers.length === 0 ? (
               <div className="py-16 text-center text-xs uppercase tracking-[0.2em] text-white/40">
                 No scores on the board yet — be the first to shoot.
               </div>
             ) : (
-              <table className="w-full border-collapse text-left">
+              <table className="w-full table-fixed border-collapse text-left">
                 <thead>
                   <tr className="border-b border-white/10 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/40">
-                    <th className="w-10 py-2.5 font-semibold">#</th>
+                    <th className="w-9 py-2.5 font-semibold">#</th>
                     <th className="py-2.5 font-semibold">Player</th>
-                    <th className="py-2.5 text-right font-semibold">Best</th>
-                    <th className="py-2.5 text-right font-semibold">Made</th>
-                    <th className="hidden py-2.5 text-right font-semibold sm:table-cell">FG%</th>
-                    <th className="hidden py-2.5 text-right font-semibold sm:table-cell">GP</th>
+                    <th className="w-16 py-2.5 text-right font-semibold">Best</th>
+                    <th className="w-16 py-2.5 text-right font-semibold">Made</th>
+                    <th className="hidden w-14 py-2.5 text-right font-semibold sm:table-cell">FG%</th>
+                    <th className="hidden w-12 py-2.5 pr-1 text-right font-semibold sm:table-cell">GP</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06] text-sm">
@@ -198,9 +198,9 @@ export function LeaderboardPanel({
                           {String(idx + 1).padStart(2, '0')}
                         </td>
                         <td className="py-3 pr-3">
-                          <div className="flex items-center gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
                             <span
-                              className={`font-semibold ${
+                              className={`truncate font-semibold ${
                                 isSelf ? 'text-[#ff7b3a]' : 'text-white'
                               }`}
                             >
@@ -228,7 +228,7 @@ export function LeaderboardPanel({
                         <td className="hidden py-3 text-right font-mono text-xs tabular-nums text-white/55 sm:table-cell">
                           {fg}%
                         </td>
-                        <td className="hidden py-3 text-right font-mono text-xs tabular-nums text-white/45 sm:table-cell">
+                        <td className="hidden py-3 pr-1 text-right font-mono text-xs tabular-nums text-white/45 sm:table-cell">
                           {player.gamesPlayed}
                         </td>
                       </tr>
@@ -242,13 +242,13 @@ export function LeaderboardPanel({
               No games recorded yet.
             </div>
           ) : (
-            <table className="w-full border-collapse text-left">
+            <table className="w-full table-fixed border-collapse text-left">
               <thead>
                 <tr className="border-b border-white/10 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/40">
                   <th className="py-2.5 font-semibold">Player</th>
-                  <th className="py-2.5 text-right font-semibold">Pts</th>
-                  <th className="py-2.5 text-right font-semibold">Made</th>
-                  <th className="w-16 py-2.5 text-right font-semibold">When</th>
+                  <th className="w-16 py-2.5 text-right font-semibold">Pts</th>
+                  <th className="w-20 py-2.5 text-right font-semibold">Made</th>
+                  <th className="w-14 py-2.5 pr-1 text-right font-semibold">When</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06] text-sm">
@@ -262,7 +262,7 @@ export function LeaderboardPanel({
                     >
                       <td className="py-3 pr-3">
                         <div
-                          className={`font-semibold ${
+                          className={`truncate font-semibold ${
                             isSelf ? 'text-[#ff7b3a]' : 'text-white'
                           }`}
                         >
@@ -281,7 +281,7 @@ export function LeaderboardPanel({
                       <td className="py-3 text-right font-mono text-xs tabular-nums text-white/70">
                         {run.shotsMade}/{run.shotsAttempted}
                       </td>
-                      <td className="py-3 text-right font-mono text-[11px] tabular-nums text-white/40">
+                      <td className="py-3 pr-1 text-right font-mono text-[11px] tabular-nums text-white/45">
                         {formatRelativeTime(run.playedAt)}
                       </td>
                     </tr>

@@ -4,7 +4,7 @@ import { CalibrationManager, DEFAULT_CALIBRATION } from './CalibrationManager';
 import { GestureRecognizer } from './GestureRecognizer';
 import { computeHandMetrics, resolveMirroredHandSide, smoothHand } from './HandTracker';
 import type { HandTrackingFrame, TrackedHand } from './types';
-import { mapMediaError } from './WebcamService';
+import { mapMediaError, selectLaptopCameraDeviceId } from './WebcamService';
 
 function makeRawLandmarks(cx: number, cy: number, spread = 0.08) {
   // 21 landmarks centered roughly around (cx, cy) in raw (unmirrored) space
@@ -293,5 +293,25 @@ describe('Phase 1 — Computer Vision & Calibration', () => {
     expect(shot).not.toBeNull();
     expect(shot!.powerNormalized).toBeGreaterThanOrEqual(0.35);
     expect(shot!.powerNormalized).toBeLessThanOrEqual(0.75);
+  });
+
+  it('prefers laptop built-in webcam over phone / virtual cameras (Phone Link, DroidCam, iPhone)', () => {
+    const picked1 = selectLaptopCameraDeviceId([
+      { kind: 'videoinput', deviceId: 'phone-1', label: 'Windows Virtual Camera (Phone Link)' },
+      { kind: 'videoinput', deviceId: 'phone-2', label: 'DroidCam Video' },
+      { kind: 'videoinput', deviceId: 'laptop-1', label: 'HP TrueVision HD Camera' },
+    ]);
+    expect(picked1).toBe('laptop-1');
+
+    const picked2 = selectLaptopCameraDeviceId([
+      { kind: 'videoinput', deviceId: 'phone-3', label: 'Samsung Galaxy S24 Camera' },
+      { kind: 'videoinput', deviceId: 'laptop-2', label: 'Integrated Webcam (0c45:672e)' },
+    ]);
+    expect(picked2).toBe('laptop-2');
+
+    // Empty labels before permission -> returns null cleanly
+    expect(
+      selectLaptopCameraDeviceId([{ kind: 'videoinput', deviceId: 'a', label: '' }]),
+    ).toBeNull();
   });
 });
