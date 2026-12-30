@@ -23,6 +23,8 @@
   <strong>Live Production (Vercel):</strong> <a href="https://hoopvision-gules.vercel.app/">https://hoopvision-gules.vercel.app/</a>
 </p>
 
+> **Shooting Form & Feel:** Built to help practice a clean, repeatable basketball shooting form — one-motion upward lift into a crisp gooseneck wrist follow-through. Default shooting is intentionally tuned to feel forgiving and easy to sink, designed purely for satisfaction and rhythm (with **Easy**, **Medium**, and **Hard** modes ready whenever you want a tighter challenge).
+
 ---
 
 ## Features
