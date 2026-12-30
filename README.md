@@ -29,14 +29,16 @@
 
 ## Features
 
-- **Real-Time Hand Tracking (`HandLandmarker`)**: Tracks both hands at 30+ FPS with One-Euro smoothing, dropout persistence, and dominant shooting-hand lock.
-- **Dribble-Only Head Gyro (`FaceLandmarker`)**: Natural 6-DOF head look-around while dribbling, shifting to steady camera focus when raising both hands to shoot.
+- **1-Motion Hand Tracking (`HandLandmarker`)**: Tracks both hands at 22–30 FPS with One-Euro smoothing, dominant shooting-hand lock, end-of-flick gooseneck release detection, and automatic built-in laptop webcam selection (skipping Phone Link / virtual mobile cameras).
+- **Focus-Shift Head Gyro (`FaceLandmarker`)**: Natural 6-DOF head look-around between shots that shifts smoothly into steady focus the moment both hands grip the ball.
 - **Privacy-First Local CV**: Self-hosted MediaPipe WASM & `.task` models run 100% locally in the browser — your real face and body are never rendered or uploaded.
-- **Custom 3D Basketball Physics & Rim-Roll**: 8-substep hollow-sphere rigid-body physics (I = 2/3 mR²) with Coulomb rim friction for authentic rim circling, shooter's roll, lip-outs, tempered-glass rebounds, and net damping.
-- **Green Release Shooting**: Real-time release quality (`0–100%`) with emerald 3D shockwave, arc trail, crystalline chime, and HUD feedback on perfect/near-perfect releases.
-- **True Pass-Through Scoring**: Awards `+2` points only on genuine downward rim + net crossings with shot-ID deduplication (`SWISH`, `BANK SHOT`, `BUCKET`, `RIM OUT`, `MISS`).
-- **Live Global Leaderboard**: Pre-game player check-in (name + optional location) synced to Vercel Blob, ranking Top Shooters (Best Pts & Most Made) and Recent Activity.
-- **60-Second Arcade Mode**: Procedural Web Audio SFX (arena ambience, dribbling, swish, crowd reactions, clutch heartbeat), Best Score persistence, camera calibration, and shot tuning.
+- **Easy / Medium / Hard Presets**: Selectable directly from the Main Menu or Shot Tuning drawer, adjusting sweet-spot windows and aim forgiveness alongside Natural Flick or Rhythm Meter power modes.
+- **Custom 3D Basketball Physics & Dynamic Net**: 8-substep hollow-sphere rigid-body physics (I = 2/3 mR²) with Coulomb rim friction for authentic rim circling, shooter's roll, lip-outs, tempered-glass rebounds, and a per-vertex traveling-wave 3D nylon net.
+- **Green Lightsaber Release**: Real-time release quality (`0–100%`) with a solid razor-slim emerald lightsaber flight trail, plasma wake halo, spiraling energy sparks, crystalline chime, and HUD feedback on Green Releases (`88–100%`).
+- **Championship Glossy Arena**: Honey-oak maple hardwood with wood-grain bump map and `clearcoat` polish, obsidian-charcoal apron, metallic breakaway rim with chrome springs, and red-glowing buzzer backboard frame.
+- **True Pass-Through Scoring & Real NBA Buzzer Beater**: Awards `+2` points only on genuine downward rim + net crossings (`SWISH`, `BANK SHOT`, `BUCKET`, `RIM OUT`, `MISS`), with shots released before `0:00` staying live in flight for a **`BUZZER BEATER! +2`** finish.
+- **Organic Multi-Variant Arena Audio**: Procedural Web Audio SFX with rotating nylon splash variants, crowd reactions, rim clanks, sneaker squeaks, tip-off whistle, and final-10s clutch adrenaline breathing + heartbeat.
+- **Live Global Leaderboard**: Pre-game player check-in (name + optional location) synced to Vercel Blob, ranking Top Shooters (`Best Pts` / `Most Made`) and Recent Activity.
 
 ## Running Locally
 
@@ -45,11 +47,11 @@ npm install
 npm run dev
 ```
 
-Open the local Vite URL (e.g. `http://localhost:5173`), allow webcam access, tap **PLAY**, raise both hands to grip and aim, then flick smoothly upward to shoot.
+Open the local Vite URL (e.g. `http://localhost:5173`), enter your name, pick **Easy / Medium / Hard**, click **STEP ON COURT**, allow webcam access, raise both hands to grip and aim, then flick smoothly upward in one motion to shoot.
 
 ## Testing & Build
 
 ```bash
-npm test       # Vitest suite (CV, gestures, physics, hoop scoring)
+npm test       # 129 Vitest tests (CV, 100-scenario gesture stress, physics, hoop scoring)
 npm run build  # TypeScript check + production Vite bundle
 ```
