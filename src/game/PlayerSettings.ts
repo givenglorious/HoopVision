@@ -15,7 +15,7 @@ export interface PlayerSettings {
 
 export const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
   shootingHand: 'Right',
-  difficulty: 'pro',
+  difficulty: 'arcade',
   powerMode: 'velocity',
   shotSensitivity: 1.0,
   aimSensitivity: 1.0,
@@ -34,28 +34,28 @@ export interface DifficultyTuning {
 export const DIFFICULTY_PRESETS: Record<ShotDifficulty, DifficultyTuning> = {
   arcade: {
     label: 'Arcade',
-    description: 'Wider sweet spot (35–65%) & forgiving power curve',
-    speedSpan: 1.25,
-    sweetSpotMin: 0.35,
-    sweetSpotMax: 0.65,
+    description: 'Smooth rewarding sweet spot (32–68%) & natural rim roll',
+    speedSpan: 0.94,
+    sweetSpotMin: 0.32,
+    sweetSpotMax: 0.68,
   },
   pro: {
     label: 'Pro',
-    description: 'Balanced arcade-realism sweet spot (40–60%)',
-    speedSpan: 1.65,
-    sweetSpotMin: 0.4,
-    sweetSpotMax: 0.6,
+    description: 'Balanced competitive sweet spot (38–62%)',
+    speedSpan: 1.28,
+    sweetSpotMin: 0.38,
+    sweetSpotMax: 0.62,
   },
   simulation: {
     label: 'Sim',
     description: 'Tight NBA precision sweet spot (44–56%)',
-    speedSpan: 2.15,
+    speedSpan: 1.85,
     sweetSpotMin: 0.44,
     sweetSpotMax: 0.56,
   },
 };
 
-const SETTINGS_STORAGE_KEY = 'hoopvision_player_settings_v2';
+const SETTINGS_STORAGE_KEY = 'hoopvision_player_settings_v3';
 
 export function loadPlayerSettings(): PlayerSettings {
   try {
@@ -72,7 +72,7 @@ export function loadPlayerSettings(): PlayerSettings {
         parsed.difficulty === 'pro' ||
         parsed.difficulty === 'simulation'
           ? parsed.difficulty
-          : 'pro',
+          : 'arcade',
       powerMode: parsed.powerMode === 'charge' ? 'charge' : 'velocity',
       shotSensitivity:
         typeof parsed.shotSensitivity === 'number'

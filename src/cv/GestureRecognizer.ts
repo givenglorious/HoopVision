@@ -41,18 +41,18 @@ export interface GestureConfig {
 }
 
 export const DEFAULT_GESTURE_CONFIG: GestureConfig = {
-  velocityWindowMs: 210,
-  shootDriveThreshold: 0.78,
-  minStrokeDisplacement: 0.068,
-  setPointPushThreshold: 0.62,
-  setPointMinUpDisp: 0.028,
+  velocityWindowMs: 220,
+  shootDriveThreshold: 0.82,
+  minStrokeDisplacement: 0.072,
+  setPointPushThreshold: 0.78,
+  setPointMinUpDisp: 0.036,
   guideHandGraceMs: 360,
   cooldownMs: 850,
   resetDurationMs: 320,
-  powerDriveMin: 0.46,
-  powerDriveMax: 1.92,
-  aimDeadzone: 0.045,
-  maxTargetOffsetX: 0.78,
+  powerDriveMin: 0.5,
+  powerDriveMax: 1.62,
+  aimDeadzone: 0.06,
+  maxTargetOffsetX: 0.68,
 };
 
 function clamp(v: number, min: number, max: number): number {
@@ -148,8 +148,10 @@ function measureUpwardStroke(
   let lowestY = oldest.y;
   let lowestTs = oldest.ts;
   for (const pt of valid) {
-    if (pt.y > lowestY) {
-      lowestY = pt.y;
+    // Use >= with tiny epsilon so holding steady before a shot anchors lowestTs
+    // to the LAST calm frame right before the upward burst (never diluting velocity!).
+    if (pt.y >= lowestY - 0.004) {
+      lowestY = Math.max(lowestY, pt.y);
       lowestTs = pt.ts;
     }
   }
@@ -160,7 +162,7 @@ function measureUpwardStroke(
   const overallVel = Math.max(0, (oldest.y - newest.y) / dtSec);
 
   return {
-    upVel: strokeVel * 0.65 + overallVel * 0.35,
+    upVel: strokeVel * 0.82 + overallVel * 0.18,
     upDisp,
   };
 }
@@ -232,6 +234,15 @@ export class GestureRecognizer {
   private releaseOrigin3D: Vec3 = { ...COURT.HOLD_BASE_POS };
   private chargePhase = 0;
   private lastChargeTs = 0;
+  // Prevents auto-flick when raising hands from lap/dribble into frame
+  private hasSettledHold = false;
+  private holdCalmStartMs: number | null = null;
+  private prevSettleY: number | null = null;
+  private prevSettleTs = 0;
+  // Peak-velocity capture window so strong shots measure peak force instead of weak rising-edge threshold
+  private strokeArmMs: number | null = null;
+  private peakStrokeDrive = 0;
+  private peakStrokeFlick = 0;
 
   constructor(config: Partial<GestureConfig> = {}) {
     this.config = { ...DEFAULT_GESTURE_CONFIG, ...config };
@@ -252,6 +263,13 @@ export class GestureRecognizer {
     this.lastHandsCenter3D = { ...COURT.HOLD_BASE_POS };
     this.chargePhase = 0;
     this.lastChargeTs = nowMs;
+    this.hasSettledHold = false;
+    this.holdCalmStartMs = null;
+    this.prevSettleY = null;
+    this.prevSettleTs = 0;
+    this.strokeArmMs = null;
+    this.peakStrokeDrive = 0;
+    this.peakStrokeFlick = 0;
   }
 
   public notifyBallReadyToReturn(nowMs: number): void {
@@ -270,6 +288,13 @@ export class GestureRecognizer {
       this.samples = [];
       this.chargePhase = 0;
       this.lastChargeTs = nowMs;
+      this.hasSettledHold = false;
+      this.holdCalmStartMs = 0;
+      this.prevSettleY = null;
+      this.prevSettleTs = 0;
+      this.strokeArmMs = null;
+      this.peakStrokeDrive = 0;
+      this.peakStrokeFlick = 0;
     }
   }
 
@@ -445,6 +470,36 @@ export class GestureRecognizer {
       });
     }
 
+    // Hold-settle guard: when raising hands from dribbling/resting into camera view,
+    // require a brief calm hold before arming shot detection so lift-up NEVER auto-flicks.
+    if (!this.hasSettledHold) {
+      const dtSettle =
+        this.prevSettleY !== null && nowMs > this.prevSettleTs
+          ? Math.max(0.016, (nowMs - this.prevSettleTs) / 1000)
+          : 0;
+      const instantUpVel =
+        this.prevSettleY !== null && dtSettle > 0
+          ? (this.prevSettleY - midpoint.y) / dtSettle
+          : 0;
+      this.prevSettleY = midpoint.y;
+      this.prevSettleTs = nowMs;
+
+      if (!hasBothHands || instantUpVel > 0.65) {
+        this.holdCalmStartMs = null;
+        // Discard lift-up motion history so bringing hands up never counts as a shooting stroke
+        if (this.samples.length > 1) {
+          this.samples = [this.samples[this.samples.length - 1]];
+        }
+      } else {
+        if (this.holdCalmStartMs === null) {
+          this.holdCalmStartMs = nowMs;
+        }
+        if (nowMs - this.holdCalmStartMs >= 38) {
+          this.hasSettledHold = true;
+        }
+      }
+    }
+
     const cutoff = nowMs - this.config.velocityWindowMs;
     while (this.samples.length > 2 && this.samples[0].timestampMs < cutoff) {
       this.samples.shift();
@@ -540,11 +595,11 @@ export class GestureRecognizer {
       this.state = isActivelyAiming ? 'AIMING' : 'HOLDING';
     }
 
-    // 3. Detect authentic basketball shot release — MUST involve actual Shooting Hand motion
-    //    so guide-hand wobble/adjustment NEVER causes a false shot!
+    // 3. Detect authentic basketball shot release — MUST involve settled hold + Shooting Hand motion,
+    //    and capture true peak upward velocity (up to 75ms) so strong strokes never fire prematurely as TOO SOFT.
     const shooterIsDriving =
-      shooterStroke.upDisp >= 0.025 ||
-      shooterPush * settings.shotSensitivity >= 0.4;
+      shooterStroke.upDisp >= 0.03 ||
+      (shooterPush * settings.shotSensitivity >= 0.55 && shooterStroke.upDisp >= 0.018);
 
     const isFullShootingStroke =
       shooterIsDriving &&
@@ -554,14 +609,67 @@ export class GestureRecognizer {
     const isSetPointPushRelease =
       shooterIsDriving &&
       aimOffset.y >= 0.22 &&
+      upwardVelocity >= 0.35 &&
       forwardPushVelocity * settings.shotSensitivity >= this.config.setPointPushThreshold &&
       bestUpDisp >= this.config.setPointMinUpDisp;
 
-    if (canShoot && (isFullShootingStroke || isSetPointPushRelease)) {
+    const strokeActive = isFullShootingStroke || isSetPointPushRelease;
+    let shouldRelease = false;
+    let releaseDrive = effectiveShotDrive;
+    let releaseFlick = shooterFlick;
+
+    if (canShoot && this.hasSettledHold) {
+      if (strokeActive) {
+        if (this.strokeArmMs === null) {
+          this.strokeArmMs = nowMs;
+          this.peakStrokeDrive = effectiveShotDrive;
+          this.peakStrokeFlick = shooterFlick;
+        } else {
+          if (effectiveShotDrive > this.peakStrokeDrive) {
+            this.peakStrokeDrive = effectiveShotDrive;
+          }
+          if (shooterFlick > this.peakStrokeFlick) {
+            this.peakStrokeFlick = shooterFlick;
+          }
+        }
+
+        const armElapsed = nowMs - this.strokeArmMs;
+        const peakedOrDecelerating =
+          armElapsed > 0 && effectiveShotDrive <= this.peakStrokeDrive * 0.99;
+        const instantStrongBurst = effectiveShotDrive >= 1.65;
+        const windowComplete = armElapsed >= 65;
+
+        if (
+          settings.powerMode === 'charge' ||
+          instantStrongBurst ||
+          peakedOrDecelerating ||
+          windowComplete
+        ) {
+          shouldRelease = true;
+          releaseDrive = Math.max(effectiveShotDrive, this.peakStrokeDrive);
+          releaseFlick = Math.max(shooterFlick, this.peakStrokeFlick);
+        }
+      } else if (this.strokeArmMs !== null) {
+        // Velocity dropped right after arming -> release immediately at the captured peak!
+        shouldRelease = true;
+        releaseDrive = this.peakStrokeDrive;
+        releaseFlick = this.peakStrokeFlick;
+      }
+    } else {
+      this.strokeArmMs = null;
+      this.peakStrokeDrive = 0;
+      this.peakStrokeFlick = 0;
+    }
+
+    if (shouldRelease) {
+      this.strokeArmMs = null;
+      this.peakStrokeDrive = 0;
+      this.peakStrokeFlick = 0;
+
       const powerNormalized =
         settings.powerMode === 'charge'
           ? clamp(livePower, 0.05, 1)
-          : clamp(computeVelocityPower(effectiveShotDrive), 0.05, 1);
+          : clamp(computeVelocityPower(releaseDrive), 0.05, 1);
 
       // Authentic high-arc rainbow basketball trajectory
       const launchPitchDeg = clamp(58.5 + aimOffset.y * 3.0, 54, 62.5);
@@ -594,7 +702,7 @@ export class GestureRecognizer {
       };
 
       // Pure crisp basketball backspin (aligned cleanly with flight direction)
-      const spinMag = 13 + powerNormalized * 8 + shooterFlick * 4;
+      const spinMag = 13 + powerNormalized * 8 + releaseFlick * 4;
       const angularVelocity: Vec3 = {
         x: spinMag * dirZ, // -spinMag along -Z
         y: 0,

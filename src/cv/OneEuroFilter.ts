@@ -53,12 +53,13 @@ export class OneEuroFilter {
 }
 
 export class HandFilterBank {
-  private readonly palmX = new OneEuroFilter(1.5, 0.08);
-  private readonly palmY = new OneEuroFilter(1.5, 0.12);
-  private readonly wristX = new OneEuroFilter(1.4, 0.08);
-  private readonly wristY = new OneEuroFilter(1.4, 0.12);
-  private readonly scale = new OneEuroFilter(1.2, 0.06);
-  private readonly openness = new OneEuroFilter(1.8, 0.05);
+  // Higher beta on Y lets genuine upward shooting flicks pass with zero damping while calm aiming stays rock-steady
+  private readonly palmX = new OneEuroFilter(1.5, 0.55);
+  private readonly palmY = new OneEuroFilter(1.8, 1.65);
+  private readonly wristX = new OneEuroFilter(1.4, 0.55);
+  private readonly wristY = new OneEuroFilter(1.8, 1.65);
+  private readonly scale = new OneEuroFilter(1.2, 0.25);
+  private readonly openness = new OneEuroFilter(1.8, 0.45);
 
   public filterMetrics(
     palmX: number,

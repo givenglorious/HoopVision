@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { COURT } from '../physics/constants';
@@ -17,7 +17,7 @@ interface BasketballHoopProps {
  * - Powder-coated orange breakaway steel rim with bolted dual-spring flange
  * - Multi-tier braided nylon net reacting dynamically to swishes
  */
-export function BasketballHoop({ netSwayRef, rimShakeRef }: BasketballHoopProps) {
+export const BasketballHoop = memo(function BasketballHoop({ netSwayRef, rimShakeRef }: BasketballHoopProps) {
   const netGroupRef = useRef<THREE.Group | null>(null);
   const rimGroupRef = useRef<THREE.Group | null>(null);
   const phaseRef = useRef(0);
@@ -228,4 +228,4 @@ export function BasketballHoop({ netSwayRef, rimShakeRef }: BasketballHoopProps)
       </group>
     </group>
   );
-}
+});

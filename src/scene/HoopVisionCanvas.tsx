@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { SoundEngine } from '../audio/SoundEngine';
@@ -262,6 +262,7 @@ function SimulationScene({
   );
 
   const lastHudSyncMs = useRef(0);
+  const lastSentTelemetryRef = useRef<HudTelemetry | null>(null);
   const timerAccumRef = useRef(0);
   const lastSoundTimes = useRef<Record<string, number>>({});
   const waitingForBallResolutionRef = useRef(false);
@@ -291,7 +292,7 @@ function SimulationScene({
 
     if (gamePhase === 'playing') {
       timerAccumRef.current += dt;
-      if (timerAccumRef.current >= 0.25) {
+      if (timerAccumRef.current >= 1.0) {
         onTickRound(timerAccumRef.current);
         timerAccumRef.current = 0;
       }
@@ -468,9 +469,9 @@ function SimulationScene({
     }
     wasOnTargetRef.current = isOnTarget;
 
-    if (nowMs - lastHudSyncMs.current >= 85) {
+    if (nowMs - lastHudSyncMs.current >= 110) {
       lastHudSyncMs.current = nowMs;
-      onTelemetry({
+      const nextTel: HudTelemetry = {
         gestureState: gOut.state,
         livePower: gOut.livePower,
         lastShotPower: gOut.lastShotPower,
@@ -478,7 +479,19 @@ function SimulationScene({
         aimX: gOut.aimOffset.x,
         aimY: gOut.aimOffset.y,
         onTarget: isOnTarget,
-      });
+      };
+      const prev = lastSentTelemetryRef.current;
+      const changed =
+        !prev ||
+        prev.gestureState !== nextTel.gestureState ||
+        prev.onTarget !== nextTel.onTarget ||
+        Math.abs(prev.livePower - nextTel.livePower) >= 0.015 ||
+        Math.abs(prev.lastShotPower - nextTel.lastShotPower) >= 0.01 ||
+        Math.abs(prev.upwardVelocity - nextTel.upwardVelocity) >= 0.08;
+      if (changed) {
+        lastSentTelemetryRef.current = nextTel;
+        onTelemetry(nextTel);
+      }
     }
   });
 
@@ -516,7 +529,7 @@ function SimulationScene({
   );
 }
 
-export function HoopVisionCanvas(props: HoopVisionCanvasProps) {
+export const HoopVisionCanvas = memo(function HoopVisionCanvas(props: HoopVisionCanvasProps) {
   return (
     <div className="fixed inset-0 h-full w-full">
       <Canvas
@@ -540,4 +553,4 @@ export function HoopVisionCanvas(props: HoopVisionCanvasProps) {
       </Canvas>
     </div>
   );
-}
+});

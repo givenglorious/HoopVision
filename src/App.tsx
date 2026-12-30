@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SoundEngine } from './audio/SoundEngine';
 import { CalibrationModal } from './components/CalibrationModal';
 import { CameraErrorBanner } from './components/CameraErrorBanner';
 import { GameHUD } from './components/GameHUD';
+import { LeaderboardPanel } from './components/LeaderboardPanel';
 import { MainMenu } from './components/MainMenu';
 import { ShotTuningDrawer } from './components/ShotTuningDrawer';
 import { useHandTracking } from './cv/useHandTracking';
@@ -14,6 +15,14 @@ import {
   tickRoundTimer,
   type GameSnapshot,
 } from './game/GameState';
+import {
+  fetchLeaderboard,
+  loadPlayerProfile,
+  savePlayerProfile,
+  submitLeaderboardRun,
+  type LeaderboardData,
+  type PlayerProfile,
+} from './game/LeaderboardService';
 import {
   loadPlayerSettings,
   savePlayerSettings,
@@ -60,10 +69,42 @@ export function App() {
   const [roundNonce, setRoundNonce] = useState(0);
   const [calibrationOpen, setCalibrationOpen] = useState(false);
   const [tuningOpen, setTuningOpen] = useState(false);
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [telemetry, setTelemetry] = useState<HudTelemetry>(INITIAL_TELEMETRY);
+
+  const [playerProfile, setPlayerProfile] = useState<PlayerProfile>(() => loadPlayerProfile());
+  const [leaderboard, setLeaderboard] = useState<LeaderboardData>({
+    players: [],
+    recentRuns: [],
+    source: 'local',
+  });
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [savingScore, setSavingScore] = useState(false);
+
+  const activeRunIdRef = useRef<string>('');
+  const submittedRunIdRef = useRef<string>('');
 
   const { gyroRef, hasHardwareGyro, recenter, requestPermissionIfNeeded } =
     useFirstPersonGyro(settings.gyroEnabled);
+
+  const refreshLeaderboard = useCallback(async () => {
+    setLeaderboardLoading(true);
+    try {
+      const data = await fetchLeaderboard();
+      setLeaderboard(data);
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshLeaderboard();
+  }, [refreshLeaderboard]);
+
+  const handleChangeProfile = useCallback((next: PlayerProfile) => {
+    setPlayerProfile(next);
+    savePlayerProfile(next);
+  }, []);
 
   useEffect(() => {
     setMirrorCamera(settings.mirrorCamera);
@@ -94,13 +135,43 @@ export function App() {
   useEffect(() => {
     if (prevPhaseRef.current === 'playing' && game.phase === 'gameover') {
       soundEngineRef.current.playBuzzer();
+
+      const runId = activeRunIdRef.current;
+      const cleanName = playerProfile.name.trim();
+      if (cleanName && runId && submittedRunIdRef.current !== runId) {
+        submittedRunIdRef.current = runId;
+        setSavingScore(true);
+        void submitLeaderboardRun({
+          runId,
+          name: cleanName,
+          location: playerProfile.location.trim(),
+          score: game.score,
+          shotsMade: game.shotsMade,
+          shotsAttempted: game.shotsAttempted,
+          bestStreak: game.bestStreak,
+        })
+          .then((updated) => {
+            setLeaderboard(updated);
+          })
+          .finally(() => {
+            setSavingScore(false);
+          });
+      }
     }
     if (game.phase !== 'playing') {
       lastClutchSecondRef.current = -1;
     }
     soundEngineRef.current.setArenaAmbience(game.phase === 'playing');
     prevPhaseRef.current = game.phase;
-  }, [game.phase]);
+  }, [
+    game.phase,
+    game.score,
+    game.shotsMade,
+    game.shotsAttempted,
+    game.bestStreak,
+    playerProfile.name,
+    playerProfile.location,
+  ]);
 
   // Adrenaline heartbeat + countdown tick during final 10 seconds
   const ceilSec = Math.ceil(game.timeRemaining);
@@ -119,6 +190,7 @@ export function App() {
       const ok = await startCameraAndTracking();
       if (!ok) return;
     }
+    activeRunIdRef.current = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     setRoundNonce((n) => n + 1);
     setGame((prev) => startNewRound(prev));
   }, [webcamStatus, trackerStatus, startCameraAndTracking]);
@@ -130,10 +202,15 @@ export function App() {
 
   const handleCalibrationComplete = useCallback(async () => {
     setCalibrationOpen(false);
-    if (game.phase === 'menu') {
+    if (game.phase === 'menu' && playerProfile.name.trim()) {
       await handleStartRound();
     }
-  }, [game.phase, handleStartRound]);
+  }, [game.phase, playerProfile.name, handleStartRound]);
+
+  const handleOpenLeaderboard = useCallback(() => {
+    setLeaderboardOpen(true);
+    void refreshLeaderboard();
+  }, [refreshLeaderboard]);
 
   const handleShotLaunched = useCallback((_powerNormalized: number) => {
     setGame((prev) => recordShotAttempt(prev));
@@ -185,6 +262,13 @@ export function App() {
     }));
   }, []);
 
+  const currentLeaderboardRank = useMemo(() => {
+    const key = playerProfile.name.trim().toLowerCase();
+    if (!key) return null;
+    const idx = leaderboard.players.findIndex((p) => p.key === key);
+    return idx >= 0 ? idx + 1 : null;
+  }, [leaderboard.players, playerProfile.name]);
+
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#080b12]">
       {/* Hidden video element strictly for local MediaPipe processing (never rendered visually) */}
@@ -196,13 +280,13 @@ export function App() {
         aria-hidden="true"
       />
 
-      {/* Full-viewport First-Person 3D HDR Basketball Arena */}
+      {/* Full-viewport First-Person 3D HDR Basketball Arena (memoized to avoid HUD re-renders) */}
       <HoopVisionCanvas
         gamePhase={game.phase}
         roundNonce={roundNonce}
         score={game.score}
         bestScore={game.bestScore}
-        timeSeconds={Math.ceil(game.timeRemaining)}
+        timeSeconds={ceilSec}
         streak={game.streak}
         settings={settings}
         gyroRef={gyroRef}
@@ -216,15 +300,19 @@ export function App() {
         onTickRound={handleTickRound}
       />
 
-      {/* Editorial Broadcast Main Menu */}
+      {/* Editorial Broadcast Main Menu with Pre-Game Player Check-In */}
       {game.phase === 'menu' && (
         <MainMenu
           bestScore={game.bestScore}
+          playerProfile={playerProfile}
+          leaderboardCount={leaderboard.players.length}
           webcamStatus={webcamStatus}
           trackerStatus={trackerStatus}
           calibration={calibration}
           settings={settings}
+          onChangeProfile={handleChangeProfile}
           onPlay={handleStartRound}
+          onOpenLeaderboard={handleOpenLeaderboard}
           onOpenCalibration={handleOpenCalibration}
           onOpenTuning={() => setTuningOpen(true)}
         />
@@ -234,6 +322,10 @@ export function App() {
       {game.phase !== 'menu' && (
         <GameHUD
           game={game}
+          playerName={playerProfile.name}
+          playerLocation={playerProfile.location}
+          leaderboardRank={currentLeaderboardRank}
+          savingScore={savingScore}
           telemetry={telemetry}
           settings={settings}
           bodyTracked={bodyTracked}
@@ -244,12 +336,23 @@ export function App() {
           trackerStatus={trackerStatus}
           muted={muted}
           onToggleMute={handleToggleMute}
+          onOpenLeaderboard={handleOpenLeaderboard}
           onOpenCalibration={handleOpenCalibration}
           onOpenTuning={() => setTuningOpen(true)}
           onPlayAgain={handleStartRound}
           onBackToMenu={handleBackToMenu}
         />
       )}
+
+      {/* Live Court Leaderboard */}
+      <LeaderboardPanel
+        isOpen={leaderboardOpen}
+        data={leaderboard}
+        loading={leaderboardLoading}
+        currentPlayerName={playerProfile.name}
+        onRefresh={() => void refreshLeaderboard()}
+        onClose={() => setLeaderboardOpen(false)}
+      />
 
       {/* Camera & Hand Calibration Modal */}
       <CalibrationModal

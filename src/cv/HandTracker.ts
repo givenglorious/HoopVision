@@ -246,8 +246,8 @@ export class HandTracker {
     if (video.currentTime === this.lastVideoTime) {
       return null;
     }
-    // Cap MediaPipe hand inference to ~30Hz (32ms) so 60fps webcams never starve WebGL rendering
-    if (this.lastFrameTs > 0 && nowMs - this.lastFrameTs < 30) {
+    // Cap MediaPipe hand inference to ~27Hz (36ms) so webcams never starve WebGL rendering
+    if (this.lastFrameTs > 0 && nowMs - this.lastFrameTs < 36) {
       return null;
     }
     this.lastVideoTime = video.currentTime;

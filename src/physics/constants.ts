@@ -51,8 +51,8 @@ export const COURT = {
   // Restitution & friction
   FLOOR_RESTITUTION: 0.72,
   FLOOR_FRICTION: 0.88,
-  BACKBOARD_RESTITUTION: 0.6,
-  RIM_RESTITUTION: 0.56,
+  BACKBOARD_RESTITUTION: 0.58,
+  RIM_RESTITUTION: 0.48,
   NET_DAMPING: 2.6,
 
   // Shooting calibration & aim mapping

@@ -91,15 +91,25 @@ export function useHandTracking(): UseHandTrackingResult {
         // Head gyro is only active while dribbling/free (not holding both hands to shoot),
         // so skip FaceLandmarker completely during two-hand aim/shoot for maximum shooting FPS!
         const twoHandsLocked = (latestFrameRef.current?.handCount ?? 0) === 2;
-        const headDue = nowMs - lastHeadRunMs >= 85;
+        const headDue = nowMs - lastHeadRunMs >= 100;
         if (bodyTracker && bodyTracker.getIsReady() && !twoHandsLocked && (!frame || headDue)) {
           lastHeadRunMs = nowMs;
           latestBodyPoseRef.current = bodyTracker.detect(video, nowMs);
         }
 
-        if (nowMs - lastUiSyncRef.current >= 120) {
+        if (nowMs - lastUiSyncRef.current >= 220) {
           lastUiSyncRef.current = nowMs;
-          if (latestFrameRef.current) setUiFrame(latestFrameRef.current);
+          const cur = latestFrameRef.current;
+          if (cur) {
+            setUiFrame((prev) =>
+              prev &&
+              prev.handCount === cur.handCount &&
+              Boolean(prev.left) === Boolean(cur.left) &&
+              Boolean(prev.right) === Boolean(cur.right)
+                ? prev
+                : cur,
+            );
+          }
           const nextDetected = latestBodyPoseRef.current.detected;
           setBodyTracked((prev) => (prev === nextDetected ? prev : nextDetected));
         }

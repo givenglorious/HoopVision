@@ -168,6 +168,52 @@ describe('Phase 3 — Shooting Gesture Recognition & Basketball Physics', () => 
     expect(f2).toBeGreaterThan(0.5);
   });
 
+  it('does NOT auto-flick when raising hands from resting/dribbling up into holding position', () => {
+    const cal = new CalibrationManager();
+    const recognizer = new GestureRecognizer();
+
+    // Start dribbling (no hands)
+    recognizer.update(null, cal, true, 0);
+
+    // Rapidly lift both hands from bottom of frame (y = 0.86) up to chest hold (y = 0.58)
+    const liftFrames = [
+      { y: 0.86, ts: 100 },
+      { y: 0.76, ts: 133 },
+      { y: 0.66, ts: 166 },
+      { y: 0.58, ts: 200 },
+    ];
+    for (const f of liftFrames) {
+      const out = recognizer.update(makeFrame(0.5, f.y, f.ts), cal, true, f.ts);
+      expect(out.triggeredShot).toBeNull();
+    }
+
+    // Hold steady at chest (calm beat) -> still no accidental shot
+    const hold1 = recognizer.update(makeFrame(0.5, 0.58, 240), cal, true, 240);
+    const hold2 = recognizer.update(makeFrame(0.5, 0.58, 290), cal, true, 290);
+    expect(hold1.triggeredShot).toBeNull();
+    expect(hold2.triggeredShot).toBeNull();
+  });
+
+  it('captures peak upward velocity on a strong accelerating stroke instead of firing TOO SOFT on ramp-up', () => {
+    const cal = new CalibrationManager();
+    const recognizer = new GestureRecognizer();
+
+    // Settle calmly in holding pocket
+    recognizer.update(makeFrame(0.5, 0.64, 0), cal, true, 0);
+    recognizer.update(makeFrame(0.5, 0.64, 40), cal, true, 40);
+    recognizer.update(makeFrame(0.5, 0.64, 80), cal, true, 80);
+
+    // Realistic accelerating strong basketball shot across 3 webcam frames
+    const f1 = recognizer.update(makeFrame(0.5, 0.56, 115), cal, true, 115); // crosses arm threshold
+    const f2 = recognizer.update(makeFrame(0.5, 0.44, 150), cal, true, 150); // peak burst
+    const f3 = recognizer.update(makeFrame(0.5, 0.40, 185), cal, true, 185); // follow-through decel
+
+    const shot = f1.triggeredShot ?? f2.triggeredShot ?? f3.triggeredShot;
+    expect(shot).not.toBeNull();
+    // Must measure genuine strong peak power (not stuck at 22-30% TOO SOFT!)
+    expect(shot!.powerNormalized).toBeGreaterThanOrEqual(0.6);
+  });
+
   it('does NOT trigger a shot on tiny hand jitter', () => {
     const cal = new CalibrationManager();
     const recognizer = new GestureRecognizer();

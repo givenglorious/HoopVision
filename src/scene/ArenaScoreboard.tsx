@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 
 interface ArenaScoreboardProps {
@@ -12,7 +12,7 @@ interface ArenaScoreboardProps {
  * Real diegetic 3D LED Arena Jumbotron & backboard shot-clock display.
  * Updates its crisp LED CanvasTexture only when displayed integers change (zero 60fps overhead).
  */
-export function ArenaScoreboard({
+export const ArenaScoreboard = memo(function ArenaScoreboard({
   score,
   bestScore,
   timeSeconds,
@@ -171,4 +171,4 @@ export function ArenaScoreboard({
       </group>
     </group>
   );
-}
+});

@@ -9,6 +9,7 @@ import {
   startNewRound,
   tickRoundTimer,
 } from '../game/GameState';
+import { mergeRunIntoLeaderboard } from '../game/LeaderboardService';
 
 function simulateShot(
   physics: BasketballPhysics,
@@ -191,5 +192,59 @@ describe('Phase 4 — Hoop Collision Detection, Pass-Through Scoring & Arcade Ro
       expect(res100).toHaveLength(1);
       expect(res100[0].made).toBe(false);
     }
+  });
+
+  it('aggregates leaderboard players, most-made counts, optional locations, and prevents duplicate runs', () => {
+    let board = mergeRunIntoLeaderboard(
+      { players: [], recentRuns: [] },
+      {
+        runId: 'run-1',
+        name: 'Given',
+        location: 'Jakarta, ID',
+        score: 14,
+        shotsMade: 7,
+        shotsAttempted: 10,
+        bestStreak: 4,
+      },
+      '2026-12-30T10:00:00.000Z',
+    );
+    expect(board.players).toHaveLength(1);
+    expect(board.players[0].location).toBe('Jakarta, ID');
+    expect(board.players[0].totalMade).toBe(7);
+
+    // Duplicate runId must be ignored
+    board = mergeRunIntoLeaderboard(
+      board,
+      {
+        runId: 'run-1',
+        name: 'Given',
+        location: 'Jakarta, ID',
+        score: 14,
+        shotsMade: 7,
+        shotsAttempted: 10,
+        bestStreak: 4,
+      },
+      '2026-12-30T10:00:05.000Z',
+    );
+    expect(board.players[0].gamesPlayed).toBe(1);
+    expect(board.recentRuns).toHaveLength(1);
+
+    // Second player with higher score ranks #1
+    board = mergeRunIntoLeaderboard(
+      board,
+      {
+        runId: 'run-2',
+        name: 'Raka',
+        location: '',
+        score: 20,
+        shotsMade: 10,
+        shotsAttempted: 12,
+        bestStreak: 6,
+      },
+      '2026-12-30T10:05:00.000Z',
+    );
+    expect(board.players[0].name).toBe('Raka');
+    expect(board.players[1].name).toBe('Given');
+    expect(board.recentRuns[0].name).toBe('Raka');
   });
 });

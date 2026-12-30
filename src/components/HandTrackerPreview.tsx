@@ -24,13 +24,10 @@ function drawHandSkeleton(
   w: number,
   h: number,
   color: string,
-  glowColor: string,
 ) {
   ctx.save();
-  ctx.lineWidth = 2.2;
+  ctx.lineWidth = 2.0;
   ctx.strokeStyle = color;
-  ctx.shadowColor = glowColor;
-  ctx.shadowBlur = 8;
 
   for (const [startIdx, endIdx] of HAND_CONNECTIONS) {
     const a = hand.landmarks[startIdx];
@@ -42,8 +39,6 @@ function drawHandSkeleton(
     ctx.stroke();
   }
 
-  // Draw landmarks
-  ctx.shadowBlur = 0;
   for (let i = 0; i < hand.landmarks.length; i++) {
     const lm = hand.landmarks[i];
     const isTip = i === 4 || i === 8 || i === 12 || i === 16 || i === 20;
@@ -102,11 +97,11 @@ export function HandTrackerPreview({
     const render = (nowMs: number) => {
       const canvas = canvasRef.current;
       const frame = latestFrameRef.current;
-      // Cap 2D radar redraws to ~20Hz so WebGL court gets priority GPU/main-thread time
+      // Cap 2D radar redraws to ~15Hz so WebGL court gets priority GPU/main-thread time
       const frameTs = frame ? frame.timestampMs : -2;
       const shouldDraw =
-        (frameTs !== lastDrawnFrameTs && nowMs - lastIdleDrawMs >= 48) ||
-        (frame === null && nowMs - lastIdleDrawMs > 300);
+        (frameTs !== lastDrawnFrameTs && nowMs - lastIdleDrawMs >= 66) ||
+        (frame === null && nowMs - lastIdleDrawMs > 350);
 
       if (canvas && shouldDraw) {
         lastDrawnFrameTs = frameTs;
@@ -168,10 +163,10 @@ export function HandTrackerPreview({
 
           if (frame) {
             if (frame.left) {
-              drawHandSkeleton(ctx, frame.left, w, h, '#38bdf8', 'rgba(56, 189, 248, 0.6)');
+              drawHandSkeleton(ctx, frame.left, w, h, '#38bdf8');
             }
             if (frame.right) {
-              drawHandSkeleton(ctx, frame.right, w, h, '#fb923c', 'rgba(251, 146, 60, 0.6)');
+              drawHandSkeleton(ctx, frame.right, w, h, '#fb923c');
             }
 
             // Connect both palms + draw virtual ball midpoint & upward velocity arrow

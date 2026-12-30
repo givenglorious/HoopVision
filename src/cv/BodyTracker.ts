@@ -231,7 +231,7 @@ export class BodyTracker {
       return this.latestPose;
     }
 
-    if (nowMs - this.lastDetectMs < 62) {
+    if (nowMs - this.lastDetectMs < 85) {
       return this.latestPose;
     }
     this.lastDetectMs = nowMs;

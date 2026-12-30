@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import { Environment, Lightformer } from '@react-three/drei';
 import {
   createArenaWallTexture,
@@ -17,7 +17,7 @@ import {
  * - Regulation 15.24m x 28.65m PBR maple hardwood full court, quilted wall padding, LED scorer's table,
  *   cathedral roof trusses, volumetric light cones, and hanging rafters banners.
  */
-export function CourtScene() {
+export const CourtScene = memo(function CourtScene() {
   const floorTex = useMemo(() => createCourtFloorTextures(), []);
   const padTex = useMemo(() => createWallPaddingTextures(), []);
   const wallTex = useMemo(() => createArenaWallTexture(), []);
@@ -344,4 +344,4 @@ export function CourtScene() {
       ))}
     </group>
   );
-}
+});

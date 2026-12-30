@@ -23,6 +23,10 @@ import { HandTrackerPreview } from './HandTrackerPreview';
 
 interface GameHUDProps {
   game: GameSnapshot;
+  playerName: string;
+  playerLocation: string;
+  leaderboardRank: number | null;
+  savingScore: boolean;
   telemetry: HudTelemetry;
   settings: PlayerSettings;
   bodyTracked: boolean;
@@ -33,6 +37,7 @@ interface GameHUDProps {
   trackerStatus: TrackerStatus;
   muted: boolean;
   onToggleMute: () => void;
+  onOpenLeaderboard: () => void;
   onOpenCalibration: () => void;
   onOpenTuning: () => void;
   onPlayAgain: () => void;
@@ -95,6 +100,10 @@ function formatGestureStatus(
 
 export function GameHUD({
   game,
+  playerName,
+  playerLocation,
+  leaderboardRank,
+  savingScore,
   telemetry,
   settings,
   bodyTracked,
@@ -105,6 +114,7 @@ export function GameHUD({
   trackerStatus,
   muted,
   onToggleMute,
+  onOpenLeaderboard,
   onOpenCalibration,
   onOpenTuning,
   onPlayAgain,
@@ -213,6 +223,16 @@ export function GameHUD({
 
         {/* Right Minimal Icon Controls */}
         <div className="pointer-events-auto flex items-center gap-1.5 text-white/80">
+          <button
+            type="button"
+            onClick={onOpenLeaderboard}
+            className="cursor-pointer rounded-lg bg-black/35 p-1.5 backdrop-blur-sm transition hover:bg-black/60 hover:text-white"
+            title="Leaderboard"
+            aria-label="Open Leaderboard"
+          >
+            <Trophy className="h-4 w-4 text-amber-300" />
+          </button>
+
           <button
             type="button"
             onClick={onOpenTuning}
@@ -369,70 +389,93 @@ export function GameHUD({
 
       {/* GAME OVER SUMMARY MODAL */}
       {game.phase === 'gameover' && (
-        <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0b101b]/96 p-7 text-center shadow-2xl">
+        <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md border border-white/12 bg-[#080b12]/97 p-7 text-center shadow-2xl">
             {game.isNewBest && (
-              <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider text-amber-300">
-                <Trophy className="h-3.5 w-3.5" />
-                New Best Score
+              <div className="mb-2 text-[10px] font-bold uppercase tracking-[0.28em] text-[#ff5c16]">
+                New Personal Best
               </div>
             )}
-            <h2 className="font-display text-4xl font-black uppercase tracking-wide text-white">
+            <h2 className="font-display text-4xl font-black uppercase tracking-[0.08em] text-white">
               Final Buzzer
             </h2>
-            <p className="mt-1 text-xs uppercase tracking-widest text-slate-400">
-              60-Second Arcade Round
+            <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/45">
+              {playerName || 'Player'}
+              {playerLocation ? ` • ${playerLocation}` : ''}
             </p>
 
-            <div className="mt-5 rounded-xl border border-[#ff5c16]/35 bg-[#ff5c16]/10 py-4">
-              <div className="text-[11px] font-bold uppercase tracking-widest text-orange-300">
+            <div className="mt-6 border-y border-white/10 py-5">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.26em] text-white/45">
                 Final Score
               </div>
               <div className="font-display mt-1 text-7xl font-black leading-none tabular-nums text-white">
                 {game.score}
               </div>
+              <div className="mt-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-white/50">
+                {savingScore
+                  ? 'Saving to leaderboard...'
+                  : leaderboardRank !== null
+                    ? `Leaderboard Rank #${leaderboardRank}`
+                    : 'Score recorded'}
+              </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-3 gap-2.5 text-center">
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                <div className="text-[10px] font-bold uppercase text-slate-400">Made</div>
-                <div className="mt-0.5 font-mono text-lg font-black text-white">
+            <div className="mt-4 grid grid-cols-3 divide-x divide-white/10 text-center">
+              <div className="px-2">
+                <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">
+                  Made
+                </div>
+                <div className="mt-1 font-mono text-lg font-bold tabular-nums text-white">
                   {game.shotsMade}/{game.shotsAttempted}
                 </div>
               </div>
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                <div className="text-[10px] font-bold uppercase text-slate-400">FG %</div>
-                <div className="mt-0.5 font-mono text-lg font-black text-emerald-400">{fgPct}%</div>
+              <div className="px-2">
+                <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">
+                  FG %
+                </div>
+                <div className="mt-1 font-mono text-lg font-bold tabular-nums text-white">
+                  {fgPct}%
+                </div>
               </div>
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                <div className="text-[10px] font-bold uppercase text-slate-400">Best</div>
-                <div className="mt-0.5 font-mono text-lg font-black text-amber-300">
+              <div className="px-2">
+                <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">
+                  Best
+                </div>
+                <div className="mt-1 font-mono text-lg font-bold tabular-nums text-[#ff5c16]">
                   {game.bestScore}
                 </div>
               </div>
             </div>
 
-            <div className="mt-6 flex flex-col gap-2.5">
+            <div className="mt-7 flex flex-col gap-2.5">
               <button
                 type="button"
                 onClick={onPlayAgain}
-                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#ff5c16] px-5 py-3 font-display text-lg font-black uppercase tracking-wider text-white transition hover:bg-[#ff7033]"
+                className="flex w-full cursor-pointer items-center justify-center gap-2 bg-[#ff5c16] px-5 py-3 font-display text-lg font-black uppercase tracking-[0.18em] text-white transition hover:bg-[#ff6e2e]"
               >
                 <RotateCcw className="h-4 w-4" />
                 Play Again
+              </button>
+              <button
+                type="button"
+                onClick={onOpenLeaderboard}
+                className="flex w-full cursor-pointer items-center justify-center gap-2 border border-white/15 bg-white/[0.04] px-5 py-2.5 text-xs font-bold uppercase tracking-[0.2em] text-white transition hover:bg-white/10"
+              >
+                <Trophy className="h-3.5 w-3.5 text-[#ff5c16]" />
+                View Leaderboard
               </button>
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={onOpenTuning}
-                  className="cursor-pointer rounded-xl border border-white/12 bg-white/[0.04] py-2.5 text-xs font-bold text-slate-200 transition hover:bg-white/10"
+                  className="cursor-pointer border border-white/10 py-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/65 transition hover:border-white/25 hover:text-white"
                 >
                   Tune Shot
                 </button>
                 <button
                   type="button"
                   onClick={onBackToMenu}
-                  className="cursor-pointer rounded-xl border border-white/12 bg-white/[0.04] py-2.5 text-xs font-bold text-slate-200 transition hover:bg-white/10"
+                  className="cursor-pointer border border-white/10 py-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/65 transition hover:border-white/25 hover:text-white"
                 >
                   Main Menu
                 </button>
