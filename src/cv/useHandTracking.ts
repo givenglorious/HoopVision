@@ -122,13 +122,13 @@ export function useHandTracking(
         }
 
         // Strict mutual exclusion: NEVER run FaceLandmarker on the same frame as HandLandmarker,
-        // and wait 450ms into 0-hand dribble before waking FaceLandmarker so catch->dribble never stutters!
+        // and wait 1050ms into 0-hand dribble (after the 850ms hold-to-dribble transition settles!)
         const allowHeadDetect =
           !frame &&
           gyroEnabledRef.current &&
           handCount === 0 &&
           zeroHandsSinceMs > 0 &&
-          nowMs - zeroHandsSinceMs >= 450 &&
+          nowMs - zeroHandsSinceMs >= 1050 &&
           nowMs - lastHeadRunMs >= 160;
 
         if (allowHeadDetect && bodyTracker && bodyTracker.getIsReady()) {

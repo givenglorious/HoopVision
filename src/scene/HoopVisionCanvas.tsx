@@ -256,6 +256,7 @@ function SimulationScene({
   const dribblePhaseRef = useRef(0.5);
   const dribbleSideRef = useRef<'Left' | 'Right'>(settings.shootingHand);
   const dribbleBounceCountRef = useRef(0);
+  const dribbleDelayStartMsRef = useRef<number | null>(null);
   const wasDribblingRef = useRef(false);
 
   // Allow optional Spacebar crossover dribble while hands aren't detected!
@@ -335,6 +336,8 @@ function SimulationScene({
     timerAccumRef.current = 0;
     greenEffectRef.current.active = false;
     catchReturnRef.current.active = false;
+    dribbleDelayStartMsRef.current = null;
+    wasDribblingRef.current = false;
     releaseKickRef.current = 0;
     if (ballInFlightOutRef) ballInFlightOutRef.current = false;
   }, [roundNonce, ballInFlightOutRef]);
@@ -489,9 +492,32 @@ function SimulationScene({
         recognizer.notifyBallReadyToReturn(nowMs);
       }
     } else {
-      // Confident, fluid athletic free-throw dribble cadence (~1.12 bounces/sec, zero audio/frame hitch)
-      const shouldDribble = gamePhase === 'playing' && gOut.state === 'WAITING_FOR_HANDS';
+      // Smooth ~0.85s hold-to-dribble grace delay so brief hand drops / post-catch transitions
+      // never abruptly yank the ball down or trigger transition stutter.
+      const wantsDribble =
+        gamePhase === 'playing' &&
+        gOut.state === 'WAITING_FOR_HANDS' &&
+        !catchReturnRef.current.active;
+
+      if (wantsDribble) {
+        if (dribbleDelayStartMsRef.current === null) {
+          dribbleDelayStartMsRef.current = nowMs;
+        }
+      } else {
+        dribbleDelayStartMsRef.current = null;
+      }
+
+      const shouldDribble =
+        wantsDribble &&
+        dribbleDelayStartMsRef.current !== null &&
+        nowMs - dribbleDelayStartMsRef.current >= 850;
+
       if (shouldDribble) {
+        if (!wasDribblingRef.current) {
+          // Start cleanly from hand apex (phase = 0.5) at current ball X for a seamless first downward push
+          dribblePhaseRef.current = 0.5;
+          dribbleStateRef.current.ballX = gOut.handsCenter3D.x;
+        }
         const prevPhase = dribblePhaseRef.current;
         const dribbleSpeed = 1.12;
         const nextPhase = (prevPhase + dt * dribbleSpeed) % 1;
