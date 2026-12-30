@@ -97,10 +97,64 @@ export function HandTrackerPreview({
     let lastDrawnHandCount = -1;
     let lastIdleDrawMs = 0;
     let resumeStaggerUntilMs = 0;
+    let bgCache: HTMLCanvasElement | null = null;
+    let bgCacheKey = '';
+
+    const ensureBgCache = (w: number, h: number, cal: CalibrationProfile) => {
+      const key = `${w}:${h}:${cal.centerX.toFixed(3)}:${cal.centerY.toFixed(3)}:${cal.isCalibrated}:${showCalibrationZone}`;
+      if (bgCache && bgCacheKey === key) return bgCache;
+      bgCacheKey = key;
+      const off = document.createElement('canvas');
+      off.width = w;
+      off.height = h;
+      const bctx = off.getContext('2d')!;
+      bctx.fillStyle = '#090f1d';
+      bctx.fillRect(0, 0, w, h);
+      bctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+      bctx.lineWidth = 1;
+      for (let x = 24; x < w; x += 24) {
+        bctx.beginPath();
+        bctx.moveTo(x, 0);
+        bctx.lineTo(x, h);
+        bctx.stroke();
+      }
+      for (let y = 24; y < h; y += 24) {
+        bctx.beginPath();
+        bctx.moveTo(0, y);
+        bctx.lineTo(w, y);
+        bctx.stroke();
+      }
+      if (showCalibrationZone) {
+        const boxW = w * 0.52;
+        const boxH = h * 0.44;
+        const bx = cal.centerX * w - boxW * 0.5;
+        const by = cal.centerY * h - boxH * 0.5;
+        bctx.save();
+        bctx.setLineDash([5, 4]);
+        bctx.strokeStyle = cal.isCalibrated
+          ? 'rgba(34, 197, 94, 0.55)'
+          : 'rgba(255, 107, 26, 0.55)';
+        bctx.lineWidth = 1.4;
+        bctx.strokeRect(bx, by, boxW, boxH);
+        bctx.restore();
+      }
+      const cx = cal.centerX * w;
+      const cy = cal.centerY * h;
+      bctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      bctx.lineWidth = 1;
+      bctx.beginPath();
+      bctx.moveTo(cx - 6, cy);
+      bctx.lineTo(cx + 6, cy);
+      bctx.moveTo(cx, cy - 6);
+      bctx.lineTo(cx, cy + 6);
+      bctx.stroke();
+      bgCache = off;
+      return off;
+    };
 
     const render = (nowMs: number) => {
       if (pauseRedrawRef?.current) {
-        resumeStaggerUntilMs = nowMs + 140;
+        resumeStaggerUntilMs = nowMs + 120;
         rafId = requestAnimationFrame(render);
         return;
       }
@@ -111,13 +165,12 @@ export function HandTrackerPreview({
       const canvas = canvasRef.current;
       const frame = latestFrameRef.current;
       const handCount = frame?.handCount ?? 0;
-      // Skip redundant 2D canvas redraws while dribbling (0 hands visible) after drawing once!
       const frameTs = frame ? frame.timestampMs : -2;
       const countChanged = handCount !== lastDrawnHandCount;
+      // Redraw radar at ~7Hz when hands visible; draw once when idle (zero idle Canvas2D churn!)
       const shouldDraw =
         countChanged ||
-        (handCount > 0 && frameTs !== lastDrawnFrameTs && nowMs - lastIdleDrawMs >= 80) ||
-        (handCount === 0 && nowMs - lastIdleDrawMs > 600);
+        (handCount > 0 && frameTs !== lastDrawnFrameTs && nowMs - lastIdleDrawMs >= 140);
 
       if (canvas && shouldDraw) {
         lastDrawnFrameTs = frameTs;
@@ -129,54 +182,7 @@ export function HandTrackerPreview({
           const h = canvas.height;
           const cal = calRef.current;
 
-          // Dark court-radar background (zero raw camera face/body pixels)
-          ctx.fillStyle = '#090f1d';
-          ctx.fillRect(0, 0, w, h);
-
-          // Subtle tactical grid
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
-          ctx.lineWidth = 1;
-          for (let x = 24; x < w; x += 24) {
-            ctx.beginPath();
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, h);
-            ctx.stroke();
-          }
-          for (let y = 24; y < h; y += 24) {
-            ctx.beginPath();
-            ctx.moveTo(0, y);
-            ctx.lineTo(w, y);
-            ctx.stroke();
-          }
-
-          // Calibration target box (only shown inside the Calibration modal, never cramping gameplay!)
-          if (showCalibrationZone) {
-            const boxW = w * 0.52;
-            const boxH = h * 0.44;
-            const bx = cal.centerX * w - boxW * 0.5;
-            const by = cal.centerY * h - boxH * 0.5;
-
-            ctx.save();
-            ctx.setLineDash([5, 4]);
-            ctx.strokeStyle = cal.isCalibrated
-              ? 'rgba(34, 197, 94, 0.55)'
-              : 'rgba(255, 107, 26, 0.55)';
-            ctx.lineWidth = 1.4;
-            ctx.strokeRect(bx, by, boxW, boxH);
-            ctx.restore();
-          }
-
-          // Subtle crosshair marking calibrated center (aim = straight at hoop)
-          const cx = cal.centerX * w;
-          const cy = cal.centerY * h;
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(cx - 6, cy);
-          ctx.lineTo(cx + 6, cy);
-          ctx.moveTo(cx, cy - 6);
-          ctx.lineTo(cx, cy + 6);
-          ctx.stroke();
+          ctx.drawImage(ensureBgCache(w, h, cal), 0, 0);
 
           if (frame) {
             if (frame.left) {

@@ -272,6 +272,40 @@ export class SoundEngine {
     });
   }
 
+  /** Tactile pebbled-leather double-palm grip pat when both hands lock onto the ball */
+  public playLeatherGrip(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(142, now);
+    osc.frequency.exponentialRampToValueAtTime(64, now + 0.048);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.068, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.052);
+    osc.connect(gain);
+    this.connectOutput(gain, ctx, false);
+    osc.start(now);
+    osc.stop(now + 0.056);
+
+    const pat = this.createNoiseSource(ctx);
+    if (pat) {
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.value = 1150;
+      filt.Q.value = 1.4;
+      const pGain = ctx.createGain();
+      pGain.gain.setValueAtTime(0.042, now);
+      pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
+      pat.connect(filt).connect(pGain);
+      this.connectOutput(pGain, ctx, false);
+      pat.start(now, Math.random() * 0.4, 0.036);
+    }
+  }
+
   /** Tactile leather ball-catch pat when the ball returns to your hands */
   public playCatch(): void {
     const ctx = this.ensureContext();
@@ -294,23 +328,23 @@ export class SoundEngine {
   }
 
   /** Ultra-satisfying crisp nylon net swish ("ffft-WHIP!") — zero AudioBuffer allocation */
-  public playSwish(): void {
+  public playSwish(isPureSwish = true): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    const duration = 0.32;
+    const duration = isPureSwish ? 0.34 : 0.27;
     const noise = this.createNoiseSource(ctx);
     if (noise) {
       const highBand = ctx.createBiquadFilter();
       highBand.type = 'bandpass';
-      highBand.frequency.setValueAtTime(3800, now);
-      highBand.frequency.exponentialRampToValueAtTime(1500, now + duration);
-      highBand.Q.value = 1.1;
+      highBand.frequency.setValueAtTime(isPureSwish ? 4100 : 3200, now);
+      highBand.frequency.exponentialRampToValueAtTime(1450, now + duration);
+      highBand.Q.value = isPureSwish ? 1.05 : 1.3;
 
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.38, now + 0.048);
+      gain.gain.linearRampToValueAtTime(isPureSwish ? 0.42 : 0.3, now + 0.045);
       gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
       noise.connect(highBand).connect(gain);
@@ -318,19 +352,53 @@ export class SoundEngine {
       noise.start(now, Math.random() * 0.4, duration);
     }
 
-    // Subtle crisp lower nylon snap whip
+    // Crisp lower nylon snap whip
     const snapOsc = ctx.createOscillator();
     snapOsc.type = 'triangle';
-    snapOsc.frequency.setValueAtTime(320, now + 0.045);
-    snapOsc.frequency.exponentialRampToValueAtTime(125, now + 0.13);
+    snapOsc.frequency.setValueAtTime(isPureSwish ? 355 : 290, now + 0.042);
+    snapOsc.frequency.exponentialRampToValueAtTime(120, now + 0.13);
     const snapGain = ctx.createGain();
-    snapGain.gain.setValueAtTime(0.001, now + 0.045);
-    snapGain.gain.linearRampToValueAtTime(0.075, now + 0.06);
+    snapGain.gain.setValueAtTime(0.001, now + 0.042);
+    snapGain.gain.linearRampToValueAtTime(isPureSwish ? 0.09 : 0.06, now + 0.058);
     snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     snapOsc.connect(snapGain);
     this.connectOutput(snapGain, ctx, true);
-    snapOsc.start(now + 0.045);
+    snapOsc.start(now + 0.042);
     snapOsc.stop(now + 0.145);
+  }
+
+  /** Delicate metallic micro-tick + leather roll while the ball orbits/rattles along the steel rim */
+  public playRimRoll(impactSpeed: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const vol = Math.min(0.16, 0.032 + impactSpeed * 0.16);
+    const jitter = 0.96 + Math.random() * 0.08;
+
+    const tick = ctx.createOscillator();
+    tick.type = 'sine';
+    tick.frequency.setValueAtTime(980 * jitter, now);
+    tick.frequency.exponentialRampToValueAtTime(640 * jitter, now + 0.055);
+    const tGain = ctx.createGain();
+    tGain.gain.setValueAtTime(vol, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    tick.connect(tGain);
+    this.connectOutput(tGain, ctx, true);
+    tick.start(now);
+    tick.stop(now + 0.065);
+
+    const low = ctx.createOscillator();
+    low.type = 'triangle';
+    low.frequency.setValueAtTime(340 * jitter, now);
+    low.frequency.exponentialRampToValueAtTime(280 * jitter, now + 0.048);
+    const lGain = ctx.createGain();
+    lGain.gain.setValueAtTime(vol * 0.55, now);
+    lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.052);
+    low.connect(lGain);
+    this.connectOutput(lGain, ctx, true);
+    low.start(now);
+    low.stop(now + 0.056);
   }
 
   /** Layered steel breakaway rim clank with metallic ring */
@@ -378,39 +446,96 @@ export class SoundEngine {
     }
   }
 
-  /** Heavy tempered-glass backboard thud */
+  /** Heavy tempered-glass backboard thud with crisp glass harmonic + stanchion boom */
   public playBackboardThud(impactSpeed: number): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    const vol = Math.min(0.4, 0.085 + impactSpeed * 0.058);
+    const vol = Math.min(0.42, 0.09 + impactSpeed * 0.06);
 
+    // Deep stanchion + tempered glass body thump
     const osc = ctx.createOscillator();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(165, now);
-    osc.frequency.exponentialRampToValueAtTime(64, now + 0.13);
+    osc.frequency.setValueAtTime(158, now);
+    osc.frequency.exponentialRampToValueAtTime(54, now + 0.14);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
 
     osc.connect(gain);
     this.connectOutput(gain, ctx, true);
     osc.start(now);
-    osc.stop(now + 0.15);
+    osc.stop(now + 0.16);
 
+    // Crisp acrylic/glass slap harmonic
     const knock = ctx.createOscillator();
     knock.type = 'triangle';
-    knock.frequency.setValueAtTime(420, now);
-    knock.frequency.exponentialRampToValueAtTime(240, now + 0.055);
+    knock.frequency.setValueAtTime(480, now);
+    knock.frequency.exponentialRampToValueAtTime(260, now + 0.06);
     const kGain = ctx.createGain();
-    kGain.gain.setValueAtTime(vol * 0.24, now);
-    kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    kGain.gain.setValueAtTime(vol * 0.28, now);
+    kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
     knock.connect(kGain);
     this.connectOutput(kGain, ctx, true);
     knock.start(now);
-    knock.stop(now + 0.065);
+    knock.stop(now + 0.07);
+
+    const glass = ctx.createOscillator();
+    glass.type = 'sine';
+    glass.frequency.setValueAtTime(860, now);
+    glass.frequency.exponentialRampToValueAtTime(690, now + 0.045);
+    const gGain = ctx.createGain();
+    gGain.gain.setValueAtTime(vol * 0.12, now);
+    gGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    glass.connect(gGain);
+    this.connectOutput(gGain, ctx, true);
+    glass.start(now);
+    glass.stop(now + 0.055);
+  }
+
+  /** Muffled padded baseline wall thump on wild rebounds */
+  public playWallPadThud(impactSpeed: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const vol = Math.min(0.28, 0.05 + impactSpeed * 0.045);
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(108, now);
+    osc.frequency.exponentialRampToValueAtTime(46, now + 0.1);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(gain);
+    this.connectOutput(gain, ctx, true);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  /** Soft hollow court swoosh on clean airball misses (zero silence gap on misses) */
+  public playAirballMiss(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const dur = 0.28;
+    const src = this.createNoiseSource(ctx);
+    if (!src) return;
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(520, now);
+    filt.frequency.exponentialRampToValueAtTime(240, now + dur);
+    filt.Q.value = 1.8;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.065, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(filt).connect(gain);
+    this.connectOutput(gain, ctx, true);
+    src.start(now, Math.random() * 0.4, dur);
   }
 
   /** Realistic hollow basketball bounce on varnished maple hardwood (zero AudioBuffer alloc!) */
@@ -450,26 +575,6 @@ export class SoundEngine {
       this.connectOutput(slapGain, ctx, useEcho);
       slap.start(now, Math.random() * 0.5, 0.04);
     }
-  }
-
-  /** Lightweight rhythmic hardwood dribble bounce + soft leather palm pat */
-  public playDribbleBounce(): void {
-    this.playFloorBounce(2.15, true);
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const patTime = ctx.currentTime + 0.34;
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(160, patTime);
-    osc.frequency.exponentialRampToValueAtTime(78, patTime + 0.038);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, patTime);
-    gain.gain.linearRampToValueAtTime(0.038, patTime + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.001, patTime + 0.044);
-    osc.connect(gain);
-    this.connectOutput(gain, ctx, false);
-    osc.start(patTime);
-    osc.stop(patTime + 0.048);
   }
 
   /** Subtle disappointed arena crowd "oooh..." exhale on close rim-outs (zero AudioBuffer alloc) */

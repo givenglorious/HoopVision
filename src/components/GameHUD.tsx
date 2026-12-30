@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   Crosshair,
   Flame,
@@ -55,9 +56,9 @@ function formatGestureStatus(
     return {
       label:
         handCount === 1
-          ? 'DRIBBLING • SHOW BOTH HANDS TO SHOOT'
-          : 'DRIBBLING • RAISE BOTH HANDS TO SHOOT',
-      tone: 'border-amber-400/35 bg-[#0b0f18]/85 text-amber-200',
+          ? 'READY • SHOW BOTH HANDS TO SHOOT'
+          : 'READY • RAISE BOTH HANDS TO SHOOT',
+      tone: 'border-amber-400/35 bg-[#0b0f18]/92 text-amber-200',
     };
   }
   switch (state) {
@@ -99,7 +100,7 @@ function formatGestureStatus(
   }
 }
 
-export function GameHUD({
+export const GameHUD = memo(function GameHUD({
   game,
   playerName,
   playerLocation,
@@ -209,10 +210,10 @@ export function GameHUD({
           </div>
         </div>
 
-        {/* Center Minimal Tracking Whisper */}
+        {/* Center Minimal Tracking Whisper (zero backdrop-blur over WebGL for max FPS) */}
         <div className="hidden pt-1 md:flex">
           <div
-            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-[10px] font-bold uppercase tracking-[0.18em] backdrop-blur-sm ${statusBadge.tone}`}
+            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-[10px] font-bold uppercase tracking-[0.18em] ${statusBadge.tone}`}
           >
             <Hand className="h-3 w-3" />
             <span>{statusBadge.label}</span>
@@ -230,7 +231,7 @@ export function GameHUD({
           <button
             type="button"
             onClick={onOpenLeaderboard}
-            className="cursor-pointer rounded-lg bg-black/35 p-1.5 backdrop-blur-sm transition hover:bg-black/60 hover:text-white"
+            className="cursor-pointer rounded-lg bg-[#090d16]/80 p-1.5 transition hover:bg-[#090d16] hover:text-white"
             title="Leaderboard"
             aria-label="Open Leaderboard"
           >
@@ -240,7 +241,7 @@ export function GameHUD({
           <button
             type="button"
             onClick={onOpenTuning}
-            className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-black/35 px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider backdrop-blur-sm transition hover:bg-black/60 hover:text-white"
+            className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#090d16]/80 px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider transition hover:bg-[#090d16] hover:text-white"
             title="Shot Tuning & Difficulty"
           >
             <SlidersHorizontal className="h-3.5 w-3.5 text-[#ff6a26]" />
@@ -250,7 +251,7 @@ export function GameHUD({
           <button
             type="button"
             onClick={onOpenCalibration}
-            className="cursor-pointer rounded-lg bg-black/35 p-1.5 backdrop-blur-sm transition hover:bg-black/60 hover:text-white"
+            className="cursor-pointer rounded-lg bg-[#090d16]/80 p-1.5 transition hover:bg-[#090d16] hover:text-white"
             title="Calibrate Hands"
             aria-label="Calibrate Hands"
           >
@@ -260,7 +261,7 @@ export function GameHUD({
           <button
             type="button"
             onClick={onToggleMute}
-            className="cursor-pointer rounded-lg bg-black/35 p-1.5 backdrop-blur-sm transition hover:bg-black/60 hover:text-white"
+            className="cursor-pointer rounded-lg bg-[#090d16]/80 p-1.5 transition hover:bg-[#090d16] hover:text-white"
             aria-label={muted ? 'Unmute sound' : 'Mute sound'}
           >
             {muted ? (
@@ -273,7 +274,7 @@ export function GameHUD({
           <button
             type="button"
             onClick={onBackToMenu}
-            className="cursor-pointer rounded-lg bg-black/35 p-1.5 backdrop-blur-sm transition hover:bg-black/60 hover:text-white"
+            className="cursor-pointer rounded-lg bg-[#090d16]/80 p-1.5 transition hover:bg-[#090d16] hover:text-white"
             aria-label="Back to Main Menu"
           >
             <Home className="h-4 w-4" />
@@ -287,7 +288,7 @@ export function GameHUD({
           key={`green-${game.greenFlash.id}`}
           className="animate-score-pop pointer-events-none fixed inset-x-0 top-20 flex justify-center"
         >
-          <div className="border-y border-emerald-400/70 bg-[#041b11]/85 px-6 py-1.5 text-center backdrop-blur-sm">
+          <div className="border-y border-emerald-400/70 bg-[#041b11]/92 px-6 py-1.5 text-center">
             <div className="font-display text-2xl font-black uppercase leading-none tracking-[0.16em] text-emerald-300">
               {game.greenFlash.quality >= 99 ? 'PERFECT GREEN' : 'GREEN RELEASE'}
             </div>
@@ -305,10 +306,10 @@ export function GameHUD({
           className="animate-score-pop pointer-events-none fixed inset-x-0 top-20 flex justify-center"
         >
           <div
-            className={`rounded-xl border px-5 py-2 text-center shadow-2xl backdrop-blur-md ${
+            className={`rounded-xl border px-5 py-2 text-center shadow-2xl ${
               game.notification.made
-                ? 'border-emerald-400/50 bg-[#071a12]/90 text-emerald-100'
-                : 'border-white/15 bg-[#090d16]/90 text-slate-200'
+                ? 'border-emerald-400/50 bg-[#071a12]/94 text-emerald-100'
+                : 'border-white/15 bg-[#090d16]/94 text-slate-200'
             }`}
           >
             <div className="font-display text-3xl font-black uppercase leading-none tracking-wider">
@@ -399,7 +400,7 @@ export function GameHUD({
             height={136}
             showCalibrationZone={false}
           />
-          <div className="flex items-center justify-between rounded-lg border border-white/12 bg-[#090d16]/90 px-2.5 py-1 text-[10px] font-semibold text-slate-200 backdrop-blur-md">
+          <div className="flex items-center justify-between rounded-lg border border-white/12 bg-[#090d16]/94 px-2.5 py-1 text-[10px] font-semibold text-slate-200">
             <span>
               L:{uiFrame?.left ? '✓' : '—'} • R:{uiFrame?.right ? '✓' : '—'} •{' '}
               <span className={bodyTracked ? 'text-emerald-400' : 'text-slate-500'}>
@@ -414,7 +415,7 @@ export function GameHUD({
 
         <div className="hidden text-right text-[10px] font-semibold uppercase tracking-[0.18em] text-white/65 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)] sm:block">
           {settings.shootingHand} • {diffPreset.label} •{' '}
-          {handCount < 2 ? 'Drag to look • Space crossover' : `${sweetMinPct}–${sweetMaxPct}% sweet spot`}
+          {handCount < 2 ? 'Drag to look • Raise hands to shoot' : `${sweetMinPct}–${sweetMaxPct}% sweet spot`}
         </div>
       </div>
 
@@ -517,4 +518,4 @@ export function GameHUD({
       )}
     </div>
   );
-}
+});

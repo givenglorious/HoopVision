@@ -4,20 +4,9 @@ import * as THREE from 'three';
 import type { GestureOutput, HandTrackingFrame, TrackedHand } from '../cv/types';
 import { COURT } from '../physics/constants';
 
-export interface DribbleState {
-  active: boolean;
-  blend: number; // 0 -> 1 smooth hold-to-dribble transition blend
-  side: 'Left' | 'Right';
-  ballX: number;
-  ballY: number;
-  ballZ: number;
-  phase: number; // 0 = floor bounce, 0.5 = hand apex, 1 = next floor bounce
-}
-
 interface VirtualHandsProps {
   latestFrameRef: React.MutableRefObject<HandTrackingFrame | null>;
   gestureOutputRef: React.MutableRefObject<GestureOutput>;
-  dribbleStateRef: React.MutableRefObject<DribbleState>;
 }
 
 interface FingerSpec {
@@ -76,29 +65,29 @@ const SculptedHandMesh = memo(function SculptedHandMesh({
       <group position={[0, -0.046, 0]}>
         <group ref={wristPivotRef}>
           <mesh position={[0, 0.002, 0]} material={mats.skinJoint}>
-            <sphereGeometry args={[0.03, 10, 10]} />
+            <sphereGeometry args={[0.03, 8, 8]} />
           </mesh>
 
           <group position={[0, 0.046, 0]}>
             <mesh position={[0, 0, 0]} scale={[1.0, 1.0, 0.34]} material={mats.skinMain}>
-              <sphereGeometry args={[0.048, 12, 10]} />
+              <sphereGeometry args={[0.048, 10, 8]} />
             </mesh>
             <mesh
               position={[0, 0.036, 0.002]}
               rotation={[0, 0, Math.PI / 2]}
               material={mats.skinMain}
             >
-              <capsuleGeometry args={[0.013, 0.056, 4, 8]} />
+              <capsuleGeometry args={[0.013, 0.056, 3, 6]} />
             </mesh>
             <mesh position={[-thumbSign * 0.034, -0.002, 0.002]} material={mats.skinJoint}>
-              <capsuleGeometry args={[0.013, 0.056, 4, 8]} />
+              <capsuleGeometry args={[0.013, 0.056, 3, 6]} />
             </mesh>
             <mesh
               position={[thumbSign * 0.032, -0.014, 0.008]}
               rotation={[0.25, 0, -thumbSign * 0.35]}
               material={mats.skinJoint}
             >
-              <capsuleGeometry args={[0.015, 0.038, 4, 8]} />
+              <capsuleGeometry args={[0.015, 0.038, 3, 6]} />
             </mesh>
 
             <group
@@ -107,11 +96,11 @@ const SculptedHandMesh = memo(function SculptedHandMesh({
               rotation={[0.38, -thumbSign * 0.32, -thumbSign * 0.62]}
             >
               <mesh position={[0, 0.02, 0]} material={mats.skinMain}>
-                <capsuleGeometry args={[0.0115, 0.026, 4, 6]} />
+                <capsuleGeometry args={[0.0115, 0.026, 3, 5]} />
               </mesh>
               <group position={[0, 0.04, 0]} rotation={[0.32, 0, thumbSign * 0.14]}>
                 <mesh position={[0, 0.014, 0]} material={mats.skinShade}>
-                  <capsuleGeometry args={[0.0098, 0.018, 4, 6]} />
+                  <capsuleGeometry args={[0.0098, 0.018, 3, 5]} />
                 </mesh>
               </group>
             </group>
@@ -130,15 +119,15 @@ const SculptedHandMesh = memo(function SculptedHandMesh({
                   rotation={[0.32, 0, spec.splayZ * thumbSign]}
                 >
                   <mesh position={[0, p1 * 0.5, 0]} material={mats.skinMain}>
-                    <capsuleGeometry args={[spec.radius, p1 * 0.62, 4, 6]} />
+                    <capsuleGeometry args={[spec.radius, p1 * 0.62, 3, 5]} />
                   </mesh>
                   <group position={[0, p1, 0]} rotation={[0.34, 0, 0]}>
                     <mesh position={[0, p2 * 0.5, 0]} material={mats.skinJoint}>
-                      <capsuleGeometry args={[spec.radius * 0.9, p2 * 0.58, 4, 6]} />
+                      <capsuleGeometry args={[spec.radius * 0.9, p2 * 0.58, 3, 5]} />
                     </mesh>
                     <group position={[0, p2, 0]} rotation={[0.26, 0, 0]}>
                       <mesh position={[0, p3 * 0.48, 0]} material={mats.skinShade}>
-                        <capsuleGeometry args={[spec.radius * 0.8, p3 * 0.55, 4, 6]} />
+                        <capsuleGeometry args={[spec.radius * 0.8, p3 * 0.55, 3, 5]} />
                       </mesh>
                     </group>
                   </group>
@@ -195,10 +184,6 @@ const _targetLeftPos = new THREE.Vector3();
 const _targetRightPos = new THREE.Vector3();
 const _targetLeftQuat = new THREE.Quaternion();
 const _targetRightQuat = new THREE.Quaternion();
-const _dribbleHandPos = new THREE.Vector3();
-const _guardHandPos = new THREE.Vector3();
-const _downPalmQuat = new THREE.Quaternion();
-const _guardQuat = new THREE.Quaternion();
 const _followThroughQuat = new THREE.Quaternion();
 const _guideReleaseQuat = new THREE.Quaternion();
 const _aimTiltQuat = new THREE.Quaternion();
@@ -229,14 +214,13 @@ function computeTangentHandTransform(
 export const VirtualHands = memo(function VirtualHands({
   latestFrameRef,
   gestureOutputRef,
-  dribbleStateRef,
 }: VirtualHandsProps) {
   const mats = useMemo<SharedHandMaterials>(
     () => ({
-      skinMain: new THREE.MeshStandardMaterial({ color: '#d9a47e', roughness: 0.6 }),
-      skinJoint: new THREE.MeshStandardMaterial({ color: '#cf9770', roughness: 0.62 }),
-      skinShade: new THREE.MeshStandardMaterial({ color: '#c68d66', roughness: 0.62 }),
-      sleeve: new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.78 }),
+      skinMain: new THREE.MeshStandardMaterial({ color: '#d9a47e', roughness: 0.62, envMapIntensity: 0.45 }),
+      skinJoint: new THREE.MeshStandardMaterial({ color: '#cf9770', roughness: 0.64, envMapIntensity: 0.4 }),
+      skinShade: new THREE.MeshStandardMaterial({ color: '#c68d66', roughness: 0.64, envMapIntensity: 0.4 }),
+      sleeve: new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.8, envMapIntensity: 0.3 }),
       leftBand: new THREE.MeshStandardMaterial({
         color: '#38bdf8',
         emissive: '#38bdf8',
@@ -290,31 +274,26 @@ export const VirtualHands = memo(function VirtualHands({
     const dt = Math.min(delta, 0.05);
     const frame = latestFrameRef.current;
     const gesture = gestureOutputRef.current;
-    const dribble = dribbleStateRef.current;
     const center = gesture.handsCenter3D;
 
     const isFollowThrough =
-      !dribble.active &&
-      (gesture.state === 'SHOOTING' ||
-        (gesture.state === 'COOLDOWN' && gesture.cooldownProgress < 0.68));
+      gesture.state === 'SHOOTING' ||
+      (gesture.state === 'COOLDOWN' && gesture.cooldownProgress < 0.68);
 
     // Snappy explosive wrist snap on release (dt*26), smooth relaxed recovery afterward (dt*7.5)
     const blendRate = isFollowThrough ? 26 : 7.5;
     followThroughBlend.current +=
       ((isFollowThrough ? 1 : 0) - followThroughBlend.current) * (1 - Math.exp(-dt * blendRate));
 
-    const isDribbleEntering = dribble.active && dribble.blend < 0.98;
-    const posSpeed = isFollowThrough ? 22 : isDribbleEntering ? 4.8 : dribble.active ? 9.5 : 14;
-    const lerpRate = 1 - Math.exp(-dt * posSpeed);
+    const lerpRate = 1 - Math.exp(-dt * (isFollowThrough ? 22 : 14));
     const ft = followThroughBlend.current;
     const rightIsShooter = gesture.shootingSide === 'Right';
     const leftFt = rightIsShooter ? ft * 0.48 : ft;
     const rightFt = rightIsShooter ? ft : ft * 0.48;
     const liveSnap = gesture.wristSnapProgress ?? 0;
 
-    const idleBob =
-      !frame?.left && !frame?.right ? Math.sin(performance.now() * 0.0025) * 0.006 : 0;
-    _ballCenter.set(center.x, center.y + idleBob, center.z);
+    // Keep ball & hands completely still when idle (zero artificial bobbing/churn!)
+    _ballCenter.set(center.x, center.y, center.z);
 
     let yTilt = 0;
     if (frame?.left && frame?.right && !isFollowThrough) {
@@ -325,104 +304,77 @@ export const VirtualHands = memo(function VirtualHands({
       );
     }
 
-    if (dribble.active) {
-      const isRightDribble = dribble.side === 'Right';
-      const bounceWave = Math.sin(dribble.phase * Math.PI);
-      const handRideY = 1.22 + bounceWave * 0.36;
-      const pushTilt = (1 - bounceWave) * 0.28;
-
-      _dribbleHandPos.set(dribble.ballX, handRideY, dribble.ballZ + 0.015);
-      _guardHandPos.set(isRightDribble ? -0.26 : 0.26, 1.4 + bounceWave * 0.02, 3.86);
-
-      _tmpEuler.set(-Math.PI * 0.5 + pushTilt, Math.PI, 0);
-      _downPalmQuat.setFromEuler(_tmpEuler);
-      _tmpEuler.set(-0.25, isRightDribble ? 1.15 : -1.15, isRightDribble ? -0.2 : 0.2);
-      _guardQuat.setFromEuler(_tmpEuler);
-
-      if (isRightDribble) {
-        _targetRightPos.copy(_dribbleHandPos);
-        _targetRightQuat.copy(_downPalmQuat);
-        _targetLeftPos.copy(_guardHandPos);
-        _targetLeftQuat.copy(_guardQuat);
-      } else {
-        _targetLeftPos.copy(_dribbleHandPos);
-        _targetLeftQuat.copy(_downPalmQuat);
-        _targetRightPos.copy(_guardHandPos);
-        _targetRightQuat.copy(_guardQuat);
-      }
+    // Authentic first-person basketball shooting form (Photo 1 "ngeker"):
+    // - Shooting hand sits cleanly BEHIND & UNDER the ball (palm facing hoop & up, fingers hugging up the back, thumb inward)
+    // - Guide hand rests lightly on the side hemisphere with fingers pointing upward
+    if (rightIsShooter) {
+      _leftSurfDir.set(-0.96, 0.03 + yTilt * 0.25, 0.28).normalize();
+      _rightSurfDir.set(0.18, -0.48 - yTilt * 0.2, 0.86).normalize();
+      _leftUpHint.set(0.06, 0.96, -0.26).normalize();
+      _rightUpHint.set(0, 1, 0);
     } else {
-      // Authentic first-person basketball shooting form (Photo 1 "ngeker"):
-      // - Shooting hand sits cleanly BEHIND & UNDER the ball (palm facing hoop & up, fingers hugging up the back, thumb inward)
-      // - Guide hand rests lightly on the side hemisphere with fingers pointing upward
-      if (rightIsShooter) {
-        _leftSurfDir.set(-0.96, 0.03 + yTilt * 0.25, 0.28).normalize();
-        _rightSurfDir.set(0.18, -0.48 - yTilt * 0.2, 0.86).normalize();
-        _leftUpHint.set(0.06, 0.96, -0.26).normalize();
-        _rightUpHint.set(0, 1, 0);
-      } else {
-        _leftSurfDir.set(-0.18, -0.48 + yTilt * 0.2, 0.86).normalize();
-        _rightSurfDir.set(0.96, 0.03 - yTilt * 0.25, 0.28).normalize();
-        _leftUpHint.set(0, 1, 0);
-        _rightUpHint.set(-0.06, 0.96, -0.26).normalize();
-      }
-
-      const surfaceRadius = COURT.BALL_RADIUS + 0.014;
-
-      computeTangentHandTransform(
-        _ballCenter,
-        _leftSurfDir,
-        _leftUpHint,
-        surfaceRadius + leftFt * 0.08,
-        _targetLeftPos,
-        _targetLeftQuat,
-      );
-      computeTangentHandTransform(
-        _ballCenter,
-        _rightSurfDir,
-        _rightUpHint,
-        surfaceRadius + rightFt * 0.04,
-        _targetRightPos,
-        _targetRightQuat,
-      );
-
-      if (ft > 0.001) {
-        // Athletic extension + gooseneck wrist snap on shooting arm; guide hand peels cleanly aside!
-        if (rightIsShooter) {
-          _targetRightPos.x += -ft * 0.04;
-          _targetRightPos.y += rightFt * 0.35;
-          _targetRightPos.z -= rightFt * 0.26;
-
-          _targetLeftPos.x -= ft * 0.095;
-          _targetLeftPos.y += leftFt * 0.21;
-          _targetLeftPos.z -= leftFt * 0.14;
-        } else {
-          _targetLeftPos.x += ft * 0.04;
-          _targetLeftPos.y += leftFt * 0.35;
-          _targetLeftPos.z -= leftFt * 0.26;
-
-          _targetRightPos.x += ft * 0.095;
-          _targetRightPos.y += rightFt * 0.21;
-          _targetRightPos.z -= rightFt * 0.14;
-        }
-
-        _tmpEuler.set(0.42, Math.PI, 0);
-        _followThroughQuat.setFromEuler(_tmpEuler);
-        _tmpEuler.set(0.08, rightIsShooter ? 1.35 : -1.35, rightIsShooter ? 0.18 : -0.18);
-        _guideReleaseQuat.setFromEuler(_tmpEuler);
-
-        if (rightIsShooter) {
-          _targetRightQuat.slerp(_followThroughQuat, rightFt * 0.92);
-          _targetLeftQuat.slerp(_guideReleaseQuat, leftFt * 0.72);
-        } else {
-          _targetLeftQuat.slerp(_followThroughQuat, leftFt * 0.92);
-          _targetRightQuat.slerp(_guideReleaseQuat, rightFt * 0.72);
-        }
-      }
-
-      _aimTiltQuat.setFromAxisAngle(_upY, -gesture.aimOffset.x * 0.14);
-      _targetLeftQuat.premultiply(_aimTiltQuat);
-      _targetRightQuat.premultiply(_aimTiltQuat);
+      _leftSurfDir.set(-0.18, -0.48 + yTilt * 0.2, 0.86).normalize();
+      _rightSurfDir.set(0.96, 0.03 - yTilt * 0.25, 0.28).normalize();
+      _leftUpHint.set(0, 1, 0);
+      _rightUpHint.set(-0.06, 0.96, -0.26).normalize();
     }
+
+    const surfaceRadius = COURT.BALL_RADIUS + 0.014;
+
+    computeTangentHandTransform(
+      _ballCenter,
+      _leftSurfDir,
+      _leftUpHint,
+      surfaceRadius + leftFt * 0.08,
+      _targetLeftPos,
+      _targetLeftQuat,
+    );
+    computeTangentHandTransform(
+      _ballCenter,
+      _rightSurfDir,
+      _rightUpHint,
+      surfaceRadius + rightFt * 0.04,
+      _targetRightPos,
+      _targetRightQuat,
+    );
+
+    if (ft > 0.001) {
+      // Athletic extension + gooseneck wrist snap on shooting arm; guide hand peels cleanly aside!
+      if (rightIsShooter) {
+        _targetRightPos.x += -ft * 0.04;
+        _targetRightPos.y += rightFt * 0.35;
+        _targetRightPos.z -= rightFt * 0.26;
+
+        _targetLeftPos.x -= ft * 0.095;
+        _targetLeftPos.y += leftFt * 0.21;
+        _targetLeftPos.z -= leftFt * 0.14;
+      } else {
+        _targetLeftPos.x += ft * 0.04;
+        _targetLeftPos.y += leftFt * 0.35;
+        _targetLeftPos.z -= leftFt * 0.26;
+
+        _targetRightPos.x += ft * 0.095;
+        _targetRightPos.y += rightFt * 0.21;
+        _targetRightPos.z -= rightFt * 0.14;
+      }
+
+      _tmpEuler.set(0.42, Math.PI, 0);
+      _followThroughQuat.setFromEuler(_tmpEuler);
+      _tmpEuler.set(0.08, rightIsShooter ? 1.35 : -1.35, rightIsShooter ? 0.18 : -0.18);
+      _guideReleaseQuat.setFromEuler(_tmpEuler);
+
+      if (rightIsShooter) {
+        _targetRightQuat.slerp(_followThroughQuat, rightFt * 0.92);
+        _targetLeftQuat.slerp(_guideReleaseQuat, leftFt * 0.72);
+      } else {
+        _targetLeftQuat.slerp(_followThroughQuat, leftFt * 0.92);
+        _targetRightQuat.slerp(_guideReleaseQuat, rightFt * 0.72);
+      }
+    }
+
+    _aimTiltQuat.setFromAxisAngle(_upY, -gesture.aimOffset.x * 0.14);
+    _targetLeftQuat.premultiply(_aimTiltQuat);
+    _targetRightQuat.premultiply(_aimTiltQuat);
 
     leftPos.current.lerp(_targetLeftPos, lerpRate);
     rightPos.current.lerp(_targetRightPos, lerpRate);

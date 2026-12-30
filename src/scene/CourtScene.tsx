@@ -49,8 +49,8 @@ export const CourtScene = memo(function CourtScene() {
       <color attach="background" args={['#080c15']} />
       <fog attach="fog" args={['#080c15', 22, 68]} />
 
-      {/* Baked once at startup (frames=1, 64px cubemap): crisp HDR reflections at minimal VRAM/GPU cost */}
-      <Environment resolution={64} frames={1}>
+      {/* Baked once at startup (frames=1, 32px cubemap): fast GPU IBL lookup with crisp HDR highlights */}
+      <Environment resolution={32} frames={1}>
         <Lightformer
           form="rect"
           intensity={3.8}

@@ -371,7 +371,7 @@ export class BasketballPhysics {
         }
 
         this.state.hitRim = true;
-        if (impactSpeed > 0.24) {
+        if (impactSpeed > 0.1) {
           events.push({ type: 'rim', impactSpeed, point: { x: cx, y: cy, z: cz } });
         }
       }
@@ -418,7 +418,7 @@ export class BasketballPhysics {
         }
 
         this.state.hitFloor = true;
-        if (impactSpeed > 0.45) {
+        if (impactSpeed > 0.28) {
           events.push({
             type: 'floor',
             impactSpeed,

@@ -18,7 +18,7 @@ import { BasketballMesh } from './BasketballMesh';
 import { CourtScene } from './CourtScene';
 import { GreenShotEffect, type GreenEffectState } from './GreenShotEffect';
 import type { GyroOrientation } from './useFirstPersonGyro';
-import { VirtualHands, type DribbleState } from './VirtualHands';
+import { VirtualHands } from './VirtualHands';
 
 export interface HudTelemetry {
   gestureState: GestureOutput['state'];
@@ -133,17 +133,16 @@ function FirstPersonCameraRig({
     ).normalize(),
   );
 
-  useFrame((state, delta) => {
+  useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
-    const t = state.clock.elapsedTime;
 
     const g = gyroRef.current;
     const body = bodyPoseRef.current;
     const gesture = gestureOutputRef.current;
     const ball = ballFlightRef.current;
 
-    // Head gyro activates gently ONLY after hands have settled into dribble (or in menu);
-    // raising both hands glides the camera smoothly back onto the hoop with cinematic focus zoom.
+    // Head gyro activates gently after brief idle pause (or in menu); raising hands immediately
+    // restores shooting control while camera glides smoothly back onto the hoop (never blocks play!).
     const isShootingFocus =
       gamePhase === 'playing' &&
       (gesture.state === 'HOLDING' || gesture.state === 'AIMING');
@@ -153,21 +152,17 @@ function FirstPersonCameraRig({
         (gesture.state === 'WAITING_FOR_HANDS' && dribbleGyroReadyRef.current)) &&
       !ball.inFlight;
 
-    // Longer, silky cinematic transitions (~1.4s drift into head-gyro, ~0.85s focus lock-in)
-    const gyroRate = allowHeadGyro ? 1.55 : 2.8;
+    const gyroRate = allowHeadGyro ? 1.8 : 4.2;
     gyroBlendRef.current +=
       ((allowHeadGyro ? 1 : 0) - gyroBlendRef.current) * (1 - Math.exp(-dt * gyroRate));
     const gb = gyroBlendRef.current;
 
-    const focusRate = isShootingFocus ? 2.4 : 1.75;
+    const focusRate = isShootingFocus ? 3.2 : 2.1;
     focusBlendRef.current +=
       ((isShootingFocus ? 1 : 0) - focusBlendRef.current) * (1 - Math.exp(-dt * focusRate));
     const fb = focusBlendRef.current;
 
-    const lerp = 1 - Math.exp(-dt * (allowHeadGyro ? 5.8 : 8.2));
-
-    const breatheY = allowHeadGyro && !body.detected ? Math.sin(t * 1.45) * 0.008 : 0;
-    const menuDriftX = gamePhase === 'menu' && !body.detected ? Math.sin(t * 0.35) * 0.16 : 0;
+    const lerp = 1 - Math.exp(-dt * (allowHeadGyro ? 6.5 : 9.0));
 
     // Smooth cinema focus push-in (+0.16m forward & FOV 64 -> 56.5 deg) driven by focusBlendRef
     const focusZPush = -0.16 * fb;
@@ -201,8 +196,8 @@ function FirstPersonCameraRig({
     smoothedRoll.current += (targetRoll - smoothedRoll.current) * lerp;
 
     _camTargetPos.set(
-      COURT.CAMERA_POS.x + menuDriftX + bodyOffsetX,
-      COURT.CAMERA_POS.y + breatheY + bodyOffsetY + releaseLiftY,
+      COURT.CAMERA_POS.x + bodyOffsetX,
+      COURT.CAMERA_POS.y + bodyOffsetY + releaseLiftY,
       COURT.CAMERA_POS.z + bodyOffsetZ + focusZPush,
     );
     smoothedPos.current.lerp(_camTargetPos, lerp);
@@ -258,43 +253,10 @@ function SimulationScene({
     x: 0,
     y: COURT.HOLD_BASE_POS.y,
   });
-  const dribbleStateRef = useRef<DribbleState>({
-    active: false,
-    blend: 0,
-    side: settings.shootingHand,
-    ballX: settings.shootingHand === 'Right' ? 0.25 : -0.25,
-    ballY: 1.4,
-    ballZ: 3.62,
-    phase: 0.5,
-  });
-  const dribblePhaseRef = useRef(0.5);
-  const dribbleBlendRef = useRef(0);
-  const dribbleStartPosRef = useRef<{ x: number; y: number; z: number }>({
-    x: COURT.HOLD_BASE_POS.x,
-    y: COURT.HOLD_BASE_POS.y,
-    z: COURT.HOLD_BASE_POS.z,
-  });
   const dribbleGyroReadyRef = useRef(false);
-  const dribbleSideRef = useRef<'Left' | 'Right'>(settings.shootingHand);
-  const dribbleBounceCountRef = useRef(0);
-  const dribbleDelayStartMsRef = useRef<number | null>(null);
-  const wasDribblingRef = useRef(false);
-
-  // Allow optional Spacebar crossover dribble while hands aren't detected!
-  useEffect(() => {
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.code === 'Space' && dribbleStateRef.current.active) {
-        ev.preventDefault();
-        dribbleSideRef.current = dribbleSideRef.current === 'Right' ? 'Left' : 'Right';
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
-  useEffect(() => {
-    dribbleSideRef.current = settings.shootingHand;
-  }, [settings.shootingHand]);
+  const idleStartMsRef = useRef<number | null>(null);
+  const prevGestureStateRef = useRef<GestureOutput['state']>('WAITING_FOR_HANDS');
+  const lastGripSfxMsRef = useRef(0);
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -357,10 +319,9 @@ function SimulationScene({
     timerAccumRef.current = 0;
     greenEffectRef.current.active = false;
     catchReturnRef.current.active = false;
-    dribbleDelayStartMsRef.current = null;
-    dribbleBlendRef.current = 0;
+    idleStartMsRef.current = null;
     dribbleGyroReadyRef.current = false;
-    wasDribblingRef.current = false;
+    prevGestureStateRef.current = 'WAITING_FOR_HANDS';
     releaseKickRef.current = 0;
     if (ballInFlightOutRef) ballInFlightOutRef.current = false;
   }, [roundNonce, ballInFlightOutRef]);
@@ -384,8 +345,8 @@ function SimulationScene({
     }
 
     const body = physics.getState();
-    const canShootNow =
-      gamePhase === 'playing' && !body.isInFlight && !catchReturnRef.current.active;
+    // Never lock out shooting during gentle visual transitions — ready the instant ball isn't flying!
+    const canShootNow = gamePhase === 'playing' && !body.isInFlight;
 
     const gOut = recognizer.update(
       latestFrameRef.current,
@@ -395,6 +356,20 @@ function SimulationScene({
       curSettings,
     );
     gestureOutputRef.current = gOut;
+
+    // Tactile leather palm grip SFX when both hands lock onto the still basketball
+    const isGrippingNow = gOut.state === 'HOLDING' || gOut.state === 'AIMING';
+    const wasIdle = prevGestureStateRef.current === 'WAITING_FOR_HANDS';
+    if (
+      gamePhase === 'playing' &&
+      isGrippingNow &&
+      wasIdle &&
+      nowMs - lastGripSfxMsRef.current > 500
+    ) {
+      lastGripSfxMsRef.current = nowMs;
+      soundEngine.playLeatherGrip();
+    }
+    prevGestureStateRef.current = gOut.state;
 
     if (gOut.triggeredShot && canShootNow) {
       const shot = gOut.triggeredShot;
@@ -439,21 +414,28 @@ function SimulationScene({
       const events = physics.step(dt);
 
       for (const ev of events) {
-        const prevT = lastSoundTimes.current[ev.type] ?? 0;
-        const minGap = ev.type === 'rim' ? 85 : 110;
+        const isRimRoll = ev.type === 'rim' && ev.impactSpeed < 0.72;
+        const soundKey = isRimRoll ? 'rim_roll' : ev.type;
+        const prevT = lastSoundTimes.current[soundKey] ?? 0;
+        const minGap = isRimRoll ? 52 : ev.type === 'rim' ? 80 : 105;
         if (nowMs - prevT >= minGap) {
-          lastSoundTimes.current[ev.type] = nowMs;
-          if (ev.type === 'rim' || ev.type === 'bracket') {
+          lastSoundTimes.current[soundKey] = nowMs;
+          if (isRimRoll) {
+            soundEngine.playRimRoll(ev.impactSpeed);
+            rimShakeRef.current = Math.min(1, rimShakeRef.current + ev.impactSpeed * 0.14);
+          } else if (ev.type === 'rim' || ev.type === 'bracket') {
             soundEngine.playRimClank(ev.impactSpeed);
             rimShakeRef.current = Math.min(1, rimShakeRef.current + ev.impactSpeed * 0.25);
           } else if (ev.type === 'backboard') {
             soundEngine.playBackboardThud(ev.impactSpeed);
           } else if (ev.type === 'floor') {
             soundEngine.playFloorBounce(ev.impactSpeed);
+          } else if (ev.type === 'wall') {
+            soundEngine.playWallPadThud(ev.impactSpeed);
           } else if (ev.type === 'net') {
             if (swishPlayedShotIdRef.current !== currentBody.shotId) {
               swishPlayedShotIdRef.current = currentBody.shotId;
-              soundEngine.playSwish();
+              soundEngine.playSwish(!currentBody.hitRim);
             }
             netSwayRef.current = {
               intensity: 1,
@@ -473,8 +455,10 @@ function SimulationScene({
           // Only trigger swish if net contact didn't already play it for this exact shot (zero overlap!)
           if (swishPlayedShotIdRef.current !== outcome.shotId) {
             swishPlayedShotIdRef.current = outcome.shotId;
-            soundEngine.playSwish();
+            soundEngine.playSwish(!currentBody.hitRim);
           }
+        } else if (!currentBody.hitRim && !currentBody.hitBackboard) {
+          soundEngine.playAirballMiss();
         }
         onShotOutcome(
           outcome,
@@ -516,91 +500,21 @@ function SimulationScene({
         recognizer.notifyBallReadyToReturn(nowMs);
       }
     } else {
-      // Longer ~1.45s hold-to-dribble grace delay + ~1.15s head-gyro grace delay so lowering hands
-      // or finishing a shot feels calm, deliberate, and never snaps abruptly into dribble/gyro.
-      const wantsDribble =
-        gamePhase === 'playing' &&
-        gOut.state === 'WAITING_FOR_HANDS' &&
-        !catchReturnRef.current.active;
-
-      if (wantsDribble) {
-        if (dribbleDelayStartMsRef.current === null) {
-          dribbleDelayStartMsRef.current = nowMs;
+      // Ball stays completely STILL in the ready holding pocket when idle (zero bounce/spin lag!)
+      const isIdleNoHands = gamePhase === 'playing' && gOut.state === 'WAITING_FOR_HANDS';
+      if (isIdleNoHands) {
+        if (idleStartMsRef.current === null) {
+          idleStartMsRef.current = nowMs;
         }
       } else {
-        dribbleDelayStartMsRef.current = null;
+        idleStartMsRef.current = null;
       }
+      dribbleGyroReadyRef.current =
+        isIdleNoHands &&
+        idleStartMsRef.current !== null &&
+        nowMs - idleStartMsRef.current >= 750;
 
-      const awayMs =
-        wantsDribble && dribbleDelayStartMsRef.current !== null
-          ? nowMs - dribbleDelayStartMsRef.current
-          : 0;
-      dribbleGyroReadyRef.current = awayMs >= 1150;
-      const shouldDribble = awayMs >= 1450;
-
-      if (shouldDribble) {
-        if (!wasDribblingRef.current) {
-          // Start cleanly from hand apex (phase = 0.5) and ease smoothly from hold pocket over 0.65s
-          dribblePhaseRef.current = 0.5;
-          dribbleBlendRef.current = 0;
-          dribbleStartPosRef.current = {
-            x: gOut.handsCenter3D.x,
-            y: gOut.handsCenter3D.y,
-            z: gOut.handsCenter3D.z,
-          };
-          dribbleStateRef.current.ballX = gOut.handsCenter3D.x;
-        }
-        dribbleBlendRef.current = Math.min(1, dribbleBlendRef.current + dt / 0.68);
-        const bEase = 1 - Math.pow(1 - dribbleBlendRef.current, 3);
-
-        const prevPhase = dribblePhaseRef.current;
-        const dribbleSpeed = 1.12;
-        const nextPhase = (prevPhase + dt * dribbleSpeed) % 1;
-        dribblePhaseRef.current = nextPhase;
-
-        if (nextPhase < prevPhase) {
-          dribbleBounceCountRef.current += 1;
-          soundEngine.playDribbleBounce();
-          if (dribbleBounceCountRef.current % 4 === 0) {
-            dribbleSideRef.current = dribbleSideRef.current === 'Right' ? 'Left' : 'Right';
-          }
-        }
-
-        // Smooth gravity arc with soft palm hang-time near apex (0 = floor kiss, 0.5 = cushioned hand apex)
-        const rawParabolic = 1 - Math.pow(2 * nextPhase - 1, 2);
-        const hNorm = Math.pow(rawParabolic, 0.82);
-        const dribbleBallY = COURT.BALL_RADIUS + hNorm * 1.32;
-        const targetX = dribbleSideRef.current === 'Right' ? 0.25 : -0.25;
-        const currentX = dribbleStateRef.current.ballX;
-        const smoothX = currentX + (targetX - currentX) * (1 - Math.exp(-dt * 5.2));
-        const dribbleZ = 3.62;
-
-        const sp = dribbleStartPosRef.current;
-        const outX = sp.x + (smoothX - sp.x) * bEase;
-        const outY = sp.y + (dribbleBallY - sp.y) * bEase;
-        const outZ = sp.z + (dribbleZ - sp.z) * bEase;
-
-        const ds = dribbleStateRef.current;
-        ds.active = true;
-        ds.blend = bEase;
-        ds.side = dribbleSideRef.current;
-        ds.ballX = outX;
-        ds.ballY = outY;
-        ds.ballZ = outZ;
-        ds.phase = nextPhase;
-        wasDribblingRef.current = true;
-        physics.holdAt({ x: outX, y: outY, z: outZ }, dt * 2.4);
-      } else {
-        if (wasDribblingRef.current) {
-          // Crisp leather catch sound as player picks up the dribble into both hands!
-          soundEngine.playCatch();
-          wasDribblingRef.current = false;
-        }
-        dribbleBlendRef.current = 0;
-        dribbleStateRef.current.active = false;
-        dribbleStateRef.current.blend = 0;
-        physics.holdAt(gOut.handsCenter3D, dt);
-      }
+      physics.holdAt(gOut.handsCenter3D, 0);
     }
 
     const finalBody = physics.getState();
@@ -608,9 +522,8 @@ function SimulationScene({
     ballFlightRef.current.x = finalBody.position.x;
     ballFlightRef.current.y = finalBody.position.y;
     if (ballInFlightOutRef) {
-      // Keep heavy CV inference paused through BOTH ball flight AND the 220ms catch-return glide
-      // so finishing a shot never drops a frame while the ball glides back into the player's hands!
-      ballInFlightOutRef.current = finalBody.isInFlight || catchReturnRef.current.active;
+      // Pause heavy CV strictly while ball is in flight; resume immediately on return so shooting never locks out!
+      ballInFlightOutRef.current = finalBody.isInFlight;
     }
     greenEffectRef.current.ballInFlight = finalBody.isInFlight;
     greenEffectRef.current.ballX = finalBody.position.x;
@@ -623,11 +536,11 @@ function SimulationScene({
 
     const cr = catchReturnRef.current;
     if (cr.active && !finalBody.isInFlight) {
-      cr.progress = Math.min(1, cr.progress + dt / 0.22);
+      cr.progress = Math.min(1, cr.progress + dt / 0.14);
       const ease = 1 - Math.pow(1 - cr.progress, 3);
       renderX = cr.fromX + (finalBody.position.x - cr.fromX) * ease;
       renderY =
-        cr.fromY + (finalBody.position.y - cr.fromY) * ease + Math.sin(cr.progress * Math.PI) * 0.24;
+        cr.fromY + (finalBody.position.y - cr.fromY) * ease + Math.sin(cr.progress * Math.PI) * 0.18;
       renderZ = cr.fromZ + (finalBody.position.z - cr.fromZ) * ease;
       if (cr.progress >= 1) {
         cr.active = false;
@@ -665,7 +578,7 @@ function SimulationScene({
     }
     wasOnTargetRef.current = isOnTarget;
 
-    if (nowMs - lastHudSyncMs.current >= 110) {
+    if (nowMs - lastHudSyncMs.current >= 150) {
       lastHudSyncMs.current = nowMs;
       const nextTel: HudTelemetry = {
         gestureState: gOut.state,
@@ -681,9 +594,9 @@ function SimulationScene({
         !prev ||
         prev.gestureState !== nextTel.gestureState ||
         prev.onTarget !== nextTel.onTarget ||
-        Math.abs(prev.livePower - nextTel.livePower) >= 0.015 ||
-        Math.abs(prev.lastShotPower - nextTel.lastShotPower) >= 0.01 ||
-        Math.abs(prev.upwardVelocity - nextTel.upwardVelocity) >= 0.08;
+        Math.abs(prev.livePower - nextTel.livePower) >= 0.025 ||
+        Math.abs(prev.lastShotPower - nextTel.lastShotPower) >= 0.015 ||
+        Math.abs(prev.upwardVelocity - nextTel.upwardVelocity) >= 0.14;
       if (changed) {
         lastSentTelemetryRef.current = nextTel;
         onTelemetry(nextTel);
@@ -721,7 +634,6 @@ function SimulationScene({
       <VirtualHands
         latestFrameRef={latestFrameRef}
         gestureOutputRef={gestureOutputRef}
-        dribbleStateRef={dribbleStateRef}
       />
       <AimGuide gestureOutputRef={gestureOutputRef} visible={gamePhase === 'playing'} />
     </>

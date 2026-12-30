@@ -165,15 +165,15 @@ export const BasketballHoop = memo(function BasketballHoop({ netSwayRef, rimShak
           <meshStandardMaterial color="#0f172a" roughness={0.78} />
         </mesh>
 
-        {/* Crisp white inner perimeter pinstripe */}
+        {/* Crisp white inner perimeter pinstripe (unlit BasicMaterial — zero redundant PBR cost) */}
         <group position={[0, 0, COURT.BACKBOARD_THICKNESS * 0.5 + 0.003]}>
           <mesh position={[0, bbH * 0.5 - 0.04, 0]}>
             <boxGeometry args={[bbW - 0.06, 0.024, 0.003]} />
-            <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={0.2} />
+            <meshBasicMaterial color="#ffffff" />
           </mesh>
           <mesh position={[0, -bbH * 0.5 + 0.04, 0]}>
             <boxGeometry args={[bbW - 0.06, 0.024, 0.003]} />
-            <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={0.2} />
+            <meshBasicMaterial color="#ffffff" />
           </mesh>
         </group>
 
@@ -181,19 +181,19 @@ export const BasketballHoop = memo(function BasketballHoop({ netSwayRef, rimShak
         <group position={[0, -0.14, COURT.BACKBOARD_THICKNESS * 0.5 + 0.005]}>
           <mesh position={[0, 0.225, 0]}>
             <boxGeometry args={[0.61, 0.036, 0.004]} />
-            <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={0.35} />
+            <meshBasicMaterial color="#ffffff" />
           </mesh>
           <mesh position={[0, -0.225, 0]}>
             <boxGeometry args={[0.61, 0.036, 0.004]} />
-            <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={0.35} />
+            <meshBasicMaterial color="#ffffff" />
           </mesh>
           <mesh position={[-0.29, 0, 0]}>
             <boxGeometry args={[0.036, 0.45, 0.004]} />
-            <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={0.35} />
+            <meshBasicMaterial color="#ffffff" />
           </mesh>
           <mesh position={[0.29, 0, 0]}>
             <boxGeometry args={[0.036, 0.45, 0.004]} />
-            <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={0.35} />
+            <meshBasicMaterial color="#ffffff" />
           </mesh>
         </group>
       </group>

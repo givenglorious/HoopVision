@@ -93,13 +93,13 @@ export function useHandTracking(
       // so ball flight, rim rattling, swishes, and catch return run at a locked silky 60fps!
       if (pauseDuringFlightRef?.current) {
         wasPaused = true;
-        resumeGraceFrames = 4;
+        resumeGraceFrames = 1;
         zeroHandsSinceMs = 0;
         rafRef.current = requestAnimationFrame(tick);
         return;
       }
 
-      // Give 4 clean 60fps frames (~65ms) after catch finishes before resuming CV (kills post-shot frame hitch!)
+      // Give 1 clean frame on flight end so ball return + HUD render smoothly while hands resume right away
       if (wasPaused) {
         if (resumeGraceFrames > 0) {
           resumeGraceFrames -= 1;
@@ -126,15 +126,14 @@ export function useHandTracking(
           zeroHandsSinceMs = 0;
         }
 
-        // Strict mutual exclusion: NEVER run FaceLandmarker on the same frame as HandLandmarker,
-        // and wait 1550ms into 0-hand dribble (synced cleanly with the longer dribble + gyro transition!)
+        // Strict mutual exclusion + lean ~4Hz FaceLandmarker cadence (silky with camera lerp, zero FPS drag!)
         const allowHeadDetect =
           !frame &&
           gyroEnabledRef.current &&
           handCount === 0 &&
           zeroHandsSinceMs > 0 &&
-          nowMs - zeroHandsSinceMs >= 1550 &&
-          nowMs - lastHeadRunMs >= 165;
+          nowMs - zeroHandsSinceMs >= 900 &&
+          nowMs - lastHeadRunMs >= 240;
 
         if (allowHeadDetect && bodyTracker && bodyTracker.getIsReady()) {
           lastHeadRunMs = nowMs;

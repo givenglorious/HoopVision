@@ -257,13 +257,13 @@ export class HandTracker {
     if (video.currentTime === this.lastVideoTime) {
       return null;
     }
-    // Self-tuning adaptive cadence:
-    // - While hands are visible: ~24-25Hz (40ms floor, scales gracefully on slower laptops)
-    // - While dribbling with 0 hands visible: ~14-15Hz (68ms) -> snappy hand pickup without spiking CPU!
+    // Self-tuning FPS-first adaptive cadence:
+    // - Hands visible: ~18-21Hz (48ms floor, scales with hardware detect cost to keep Three.js near 60 FPS!)
+    // - Idle (0 hands): ~11-12Hz (85ms) -> responsive hand pickup while leaving main thread wide open
     const hadHands = Boolean(this.prevLeft || this.prevRight);
     const minGapMs = hadHands
-      ? Math.max(40, Math.min(72, this.lastDetectCostMs * 2.2))
-      : Math.max(68, Math.min(120, this.lastDetectCostMs * 3.0));
+      ? Math.max(48, Math.min(82, this.lastDetectCostMs * 2.6))
+      : Math.max(85, Math.min(140, this.lastDetectCostMs * 3.4));
     if (this.lastFrameTs > 0 && nowMs - this.lastFrameTs < minGapMs) {
       return null;
     }
