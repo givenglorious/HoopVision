@@ -159,23 +159,25 @@ export function LeaderboardPanel({
           )}
         </div>
 
-        {/* Table Body (sleek Y-scroll only, zero X-overflow) */}
-        <div className="hv-scroll flex-1 px-5 py-3 sm:px-6">
+        {/* Table Body (sleek custom Y & X scrollbars, full stat ledger) */}
+        <div className="hv-scroll flex-1">
           {tab === 'leaders' ? (
             sortedPlayers.length === 0 ? (
-              <div className="py-16 text-center text-xs uppercase tracking-[0.2em] text-white/40">
+              <div className="px-6 py-16 text-center text-xs uppercase tracking-[0.2em] text-white/40">
                 No scores on the board yet — be the first to shoot.
               </div>
             ) : (
-              <table className="w-full table-fixed border-collapse text-left">
-                <thead>
+              <div className="min-w-[720px] px-5 pb-3 sm:px-6">
+                <table className="w-full border-collapse text-left">
+                <thead className="sticky top-0 z-10 bg-[#080b12]">
                   <tr className="border-b border-white/10 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/40">
-                    <th className="w-9 py-2.5 font-semibold">#</th>
-                    <th className="py-2.5 font-semibold">Player</th>
-                    <th className="w-16 py-2.5 text-right font-semibold">Best</th>
-                    <th className="w-16 py-2.5 text-right font-semibold">Made</th>
-                    <th className="hidden w-14 py-2.5 text-right font-semibold sm:table-cell">FG%</th>
-                    <th className="hidden w-12 py-2.5 pr-1 text-right font-semibold sm:table-cell">GP</th>
+                    <th className="w-12 py-3 font-semibold">#</th>
+                    <th className="min-w-[160px] py-3 pr-4 font-semibold">Player</th>
+                    <th className="min-w-[150px] py-3 pr-4 font-semibold">Location</th>
+                    <th className="w-20 py-3 text-right font-semibold">Best</th>
+                    <th className="w-20 py-3 text-right font-semibold">Made</th>
+                    <th className="w-20 py-3 text-right font-semibold">FG%</th>
+                    <th className="w-16 py-3 pr-1 text-right font-semibold">GP</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06] text-sm">
@@ -191,16 +193,16 @@ export function LeaderboardPanel({
                         className={isSelf ? 'bg-white/[0.04]' : 'hover:bg-white/[0.02]'}
                       >
                         <td
-                          className={`py-3 font-mono text-xs font-bold tabular-nums ${
+                          className={`whitespace-nowrap py-3 font-mono text-xs font-bold tabular-nums ${
                             idx === 0 ? 'text-[#ff5c16]' : 'text-white/45'
                           }`}
                         >
                           {String(idx + 1).padStart(2, '0')}
                         </td>
-                        <td className="py-3 pr-3">
-                          <div className="flex min-w-0 items-center gap-2">
+                        <td className="whitespace-nowrap py-3 pr-4">
+                          <div className="flex items-center gap-2">
                             <span
-                              className={`truncate font-semibold ${
+                              className={`font-semibold ${
                                 isSelf ? 'text-[#ff7b3a]' : 'text-white'
                               }`}
                             >
@@ -212,83 +214,103 @@ export function LeaderboardPanel({
                               </span>
                             )}
                           </div>
-                          {player.location && (
-                            <div className="mt-0.5 flex items-center gap-1 text-[11px] text-white/45">
-                              <MapPin className="h-2.5 w-2.5 shrink-0" />
-                              <span className="truncate">{player.location}</span>
-                            </div>
+                        </td>
+                        <td className="whitespace-nowrap py-3 pr-4 text-xs text-white/50">
+                          {player.location ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <MapPin className="h-3 w-3 shrink-0 text-white/35" />
+                              <span>{player.location}</span>
+                            </span>
+                          ) : (
+                            <span className="text-white/25">—</span>
                           )}
                         </td>
-                        <td className="py-3 text-right font-mono text-base font-bold tabular-nums text-white">
+                        <td className="whitespace-nowrap py-3 text-right font-mono text-base font-bold tabular-nums text-white">
                           {player.bestScore}
                         </td>
-                        <td className="py-3 text-right font-mono text-sm font-semibold tabular-nums text-white/85">
+                        <td className="whitespace-nowrap py-3 text-right font-mono text-sm font-semibold tabular-nums text-white/85">
                           {player.totalMade}
                         </td>
-                        <td className="hidden py-3 text-right font-mono text-xs tabular-nums text-white/55 sm:table-cell">
+                        <td className="whitespace-nowrap py-3 text-right font-mono text-xs tabular-nums text-white/60">
                           {fg}%
                         </td>
-                        <td className="hidden py-3 pr-1 text-right font-mono text-xs tabular-nums text-white/45 sm:table-cell">
+                        <td className="whitespace-nowrap py-3 pr-1 text-right font-mono text-xs tabular-nums text-white/45">
                           {player.gamesPlayed}
                         </td>
                       </tr>
                     );
                   })}
                 </tbody>
-              </table>
+                </table>
+              </div>
             )
           ) : data.recentRuns.length === 0 ? (
-            <div className="py-16 text-center text-xs uppercase tracking-[0.2em] text-white/40">
+            <div className="px-6 py-16 text-center text-xs uppercase tracking-[0.2em] text-white/40">
               No games recorded yet.
             </div>
           ) : (
-            <table className="w-full table-fixed border-collapse text-left">
-              <thead>
+            <div className="min-w-[720px] px-5 pb-3 sm:px-6">
+              <table className="w-full border-collapse text-left">
+              <thead className="sticky top-0 z-10 bg-[#080b12]">
                 <tr className="border-b border-white/10 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/40">
-                  <th className="py-2.5 font-semibold">Player</th>
-                  <th className="w-16 py-2.5 text-right font-semibold">Pts</th>
-                  <th className="w-20 py-2.5 text-right font-semibold">Made</th>
-                  <th className="w-14 py-2.5 pr-1 text-right font-semibold">When</th>
+                  <th className="min-w-[160px] py-3 pr-4 font-semibold">Player</th>
+                  <th className="min-w-[150px] py-3 pr-4 font-semibold">Location</th>
+                  <th className="w-20 py-3 text-right font-semibold">Pts</th>
+                  <th className="w-24 py-3 text-right font-semibold">Made</th>
+                  <th className="w-20 py-3 text-right font-semibold">FG%</th>
+                  <th className="w-20 py-3 pr-1 text-right font-semibold">When</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06] text-sm">
                 {data.recentRuns.map((run) => {
                   const isSelf =
                     currentKey !== '' && run.name.trim().toLowerCase() === currentKey;
+                  const fg =
+                    run.shotsAttempted > 0
+                      ? Math.round((run.shotsMade / run.shotsAttempted) * 100)
+                      : 0;
                   return (
                     <tr
                       key={run.id}
                       className={isSelf ? 'bg-white/[0.04]' : 'hover:bg-white/[0.02]'}
                     >
-                      <td className="py-3 pr-3">
-                        <div
-                          className={`truncate font-semibold ${
+                      <td className="whitespace-nowrap py-3 pr-4">
+                        <span
+                          className={`font-semibold ${
                             isSelf ? 'text-[#ff7b3a]' : 'text-white'
                           }`}
                         >
                           {run.name}
-                        </div>
-                        {run.location && (
-                          <div className="mt-0.5 flex items-center gap-1 text-[11px] text-white/45">
-                            <MapPin className="h-2.5 w-2.5 shrink-0" />
-                            <span className="truncate">{run.location}</span>
-                          </div>
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap py-3 pr-4 text-xs text-white/50">
+                        {run.location ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <MapPin className="h-3 w-3 shrink-0 text-white/35" />
+                            <span>{run.location}</span>
+                          </span>
+                        ) : (
+                          <span className="text-white/25">—</span>
                         )}
                       </td>
-                      <td className="py-3 text-right font-mono text-base font-bold tabular-nums text-white">
+                      <td className="whitespace-nowrap py-3 text-right font-mono text-base font-bold tabular-nums text-white">
                         {run.score}
                       </td>
-                      <td className="py-3 text-right font-mono text-xs tabular-nums text-white/70">
+                      <td className="whitespace-nowrap py-3 text-right font-mono text-xs tabular-nums text-white/75">
                         {run.shotsMade}/{run.shotsAttempted}
                       </td>
-                      <td className="py-3 pr-1 text-right font-mono text-[11px] tabular-nums text-white/45">
+                      <td className="whitespace-nowrap py-3 text-right font-mono text-xs tabular-nums text-white/55">
+                        {fg}%
+                      </td>
+                      <td className="whitespace-nowrap py-3 pr-1 text-right font-mono text-[11px] tabular-nums text-white/45">
                         {formatRelativeTime(run.playedAt)}
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
-            </table>
+              </table>
+            </div>
           )}
         </div>
       </div>
