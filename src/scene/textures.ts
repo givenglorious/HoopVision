@@ -219,7 +219,7 @@ export function createBasketballTextures(): {
   const map = new THREE.CanvasTexture(colorCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
-  map.anisotropy = 8;
+  map.anisotropy = 4;
 
   const normalMap = new THREE.CanvasTexture(normalCanvas);
   normalMap.wrapS = THREE.RepeatWrapping;
@@ -461,10 +461,10 @@ export function createCourtFloorTextures(): {
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 16;
+  map.anisotropy = 4;
 
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-  roughnessMap.anisotropy = 8;
+  roughnessMap.anisotropy = 2;
 
   return { map, roughnessMap };
 }
@@ -532,7 +532,7 @@ export function createWallPaddingTextures(): {
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
+  map.anisotropy = 4;
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.anisotropy = 4;

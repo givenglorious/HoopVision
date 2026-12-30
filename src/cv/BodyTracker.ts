@@ -222,7 +222,7 @@ export class BodyTracker {
     }
   }
 
-  /** Runs at ~15Hz (~65ms interval) for silky responsive head tracking without blocking hands. */
+  /** Runs at ~6Hz (160ms interval) while dribbling — camera lerps smoothly at 60fps with minimal GPU stalls. */
   public detect(video: HTMLVideoElement, nowMs: number = performance.now()): BodyGyroPose {
     if (!this.landmarker || !this.isReady) {
       return this.latestPose;
@@ -231,7 +231,7 @@ export class BodyTracker {
       return this.latestPose;
     }
 
-    if (nowMs - this.lastDetectMs < 85) {
+    if (nowMs - this.lastDetectMs < 155) {
       return this.latestPose;
     }
     this.lastDetectMs = nowMs;

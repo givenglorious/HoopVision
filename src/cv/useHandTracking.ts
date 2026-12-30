@@ -33,12 +33,15 @@ export interface UseHandTrackingResult {
 
 export function useHandTracking(
   pauseDuringFlightRef?: React.MutableRefObject<boolean>,
+  gyroEnabled = true,
 ): UseHandTrackingResult {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const webcamServiceRef = useRef<WebcamService | null>(null);
   const handTrackerRef = useRef<HandTracker | null>(null);
   const bodyTrackerRef = useRef<BodyTracker | null>(null);
   const calibrationManagerRef = useRef<CalibrationManager>(new CalibrationManager());
+  const gyroEnabledRef = useRef<boolean>(gyroEnabled);
+  gyroEnabledRef.current = gyroEnabled;
 
   const latestFrameRef = useRef<HandTrackingFrame | null>(null);
   const latestBodyPoseRef = useRef<BodyGyroPose>({ ...NEUTRAL_BODY_POSE });
@@ -81,13 +84,27 @@ export function useHandTracking(
   const startLoop = useCallback(() => {
     stopLoop();
     let lastHeadRunMs = 0;
+    let zeroHandsSinceMs = 0;
+    let wasPaused = false;
+
     const tick = (nowMs: number) => {
       // Skip heavy main-thread MediaPipe inference while basketball is flying/orbiting the rim
       // so ball flight, ribbon arc, rim rattling, and swishes run at a locked silky 60fps!
       if (pauseDuringFlightRef?.current) {
+        wasPaused = true;
+        zeroHandsSinceMs = 0;
         rafRef.current = requestAnimationFrame(tick);
         return;
       }
+
+      // Give 1 clean animation frame right after ball catch before resuming CV (kills catch->dribble hitch!)
+      if (wasPaused) {
+        wasPaused = false;
+        lastHeadRunMs = nowMs;
+        rafRef.current = requestAnimationFrame(tick);
+        return;
+      }
+
       const video = videoRef.current;
       const tracker = handTrackerRef.current;
       const bodyTracker = bodyTrackerRef.current;
@@ -96,16 +113,30 @@ export function useHandTracking(
         if (frame) {
           latestFrameRef.current = frame;
         }
-        // Head gyro is only active while dribbling/free (not holding both hands to shoot),
-        // so skip FaceLandmarker completely during two-hand aim/shoot for maximum shooting FPS!
-        const twoHandsLocked = (latestFrameRef.current?.handCount ?? 0) === 2;
-        const headDue = nowMs - lastHeadRunMs >= 100;
-        if (bodyTracker && bodyTracker.getIsReady() && !twoHandsLocked && (!frame || headDue)) {
+
+        const handCount = latestFrameRef.current?.handCount ?? 0;
+        if (handCount === 0) {
+          if (zeroHandsSinceMs === 0) zeroHandsSinceMs = nowMs;
+        } else {
+          zeroHandsSinceMs = 0;
+        }
+
+        // Strict mutual exclusion: NEVER run FaceLandmarker on the same frame as HandLandmarker,
+        // and wait 450ms into 0-hand dribble before waking FaceLandmarker so catch->dribble never stutters!
+        const allowHeadDetect =
+          !frame &&
+          gyroEnabledRef.current &&
+          handCount === 0 &&
+          zeroHandsSinceMs > 0 &&
+          nowMs - zeroHandsSinceMs >= 450 &&
+          nowMs - lastHeadRunMs >= 160;
+
+        if (allowHeadDetect && bodyTracker && bodyTracker.getIsReady()) {
           lastHeadRunMs = nowMs;
           latestBodyPoseRef.current = bodyTracker.detect(video, nowMs);
         }
 
-        if (nowMs - lastUiSyncRef.current >= 220) {
+        if (nowMs - lastUiSyncRef.current >= 250) {
           lastUiSyncRef.current = nowMs;
           const cur = latestFrameRef.current;
           if (cur) {
@@ -153,8 +184,12 @@ export function useHandTracking(
         await tracker.initialize();
       }
       setTrackerStatus('ready');
-      // Initialize lightweight shoulder/body pose tracker in parallel (non-blocking)
-      void bodyTrackerRef.current?.initialize();
+      // Defer FaceLandmarker initialization slightly so first-frame camera startup stays instant
+      window.setTimeout(() => {
+        if (gyroEnabledRef.current) {
+          void bodyTrackerRef.current?.initialize();
+        }
+      }, 900);
       startLoop();
       return true;
     } catch (err) {

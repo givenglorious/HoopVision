@@ -514,14 +514,13 @@ function SimulationScene({
         const smoothX = currentX + (targetX - currentX) * (1 - Math.exp(-dt * 7.5));
         const dribbleZ = 3.62;
 
-        dribbleStateRef.current = {
-          active: true,
-          side: dribbleSideRef.current,
-          ballX: smoothX,
-          ballY: dribbleBallY,
-          ballZ: dribbleZ,
-          phase: nextPhase,
-        };
+        const ds = dribbleStateRef.current;
+        ds.active = true;
+        ds.side = dribbleSideRef.current;
+        ds.ballX = smoothX;
+        ds.ballY = dribbleBallY;
+        ds.ballZ = dribbleZ;
+        ds.phase = nextPhase;
         wasDribblingRef.current = true;
         physics.holdAt({ x: smoothX, y: dribbleBallY, z: dribbleZ }, dt * 2.4);
       } else {

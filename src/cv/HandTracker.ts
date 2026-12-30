@@ -129,6 +129,7 @@ export class HandTracker {
   private readonly leftFilter = new HandFilterBank();
   private readonly rightFilter = new HandFilterBank();
   private lastFrameTs = 0;
+  private lastDetectCostMs = 8;
   private smoothedFps = 0;
   private mirrorX = true;
 
@@ -256,19 +257,28 @@ export class HandTracker {
     if (video.currentTime === this.lastVideoTime) {
       return null;
     }
-    // Cap MediaPipe hand inference to ~24Hz (42ms) so webcams never starve 60fps WebGL rendering
-    if (this.lastFrameTs > 0 && nowMs - this.lastFrameTs < 42) {
+    // Self-tuning adaptive cadence:
+    // - While hands are visible: ~20-23Hz (44ms floor, scales gracefully on slower laptops)
+    // - While dribbling with 0 hands visible: ~10Hz (96ms) -> cuts main-thread CV load 60% during dribble!
+    const hadHands = Boolean(this.prevLeft || this.prevRight);
+    const minGapMs = hadHands
+      ? Math.max(44, Math.min(78, this.lastDetectCostMs * 2.4))
+      : Math.max(96, Math.min(150, this.lastDetectCostMs * 3.4));
+    if (this.lastFrameTs > 0 && nowMs - this.lastFrameTs < minGapMs) {
       return null;
     }
     this.lastVideoTime = video.currentTime;
 
-    const dtMs = this.lastFrameTs > 0 ? Math.max(1, nowMs - this.lastFrameTs) : 33;
+    const dtMs = this.lastFrameTs > 0 ? Math.max(1, nowMs - this.lastFrameTs) : 44;
     this.lastFrameTs = nowMs;
     const instantFps = 1000 / dtMs;
     this.smoothedFps =
       this.smoothedFps === 0 ? instantFps : this.smoothedFps * 0.85 + instantFps * 0.15;
 
+    const t0 = performance.now();
     const result = this.landmarker.detectForVideo(video, nowMs);
+    const costMs = performance.now() - t0;
+    this.lastDetectCostMs = this.lastDetectCostMs * 0.75 + costMs * 0.25;
     const rawHands: TrackedHand[] = [];
 
     const count = result.landmarks?.length ?? 0;

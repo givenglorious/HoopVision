@@ -190,55 +190,42 @@ export class SoundEngine {
     popOsc.start(now);
     popOsc.stop(now + 0.055);
 
-    // 2. Power-scaled upward air cut whoosh (finishes cleanly at ~0.18s)
+    // 2. Power-scaled upward air cut whoosh (zero AudioBuffer alloc — reuses pre-built noiseBuffer!)
     const whooshDur = 0.16 + pwr * 0.05;
-    const wSize = Math.floor(ctx.sampleRate * whooshDur);
-    const wBuf = ctx.createBuffer(1, wSize, ctx.sampleRate);
-    const wData = wBuf.getChannelData(0);
-    for (let i = 0; i < wSize; i++) {
-      wData[i] = (Math.random() * 2 - 1) * Math.sin((i / wSize) * Math.PI);
+    const whoosh = this.createNoiseSource(ctx);
+    if (whoosh) {
+      const wFilter = ctx.createBiquadFilter();
+      wFilter.type = 'bandpass';
+      wFilter.frequency.setValueAtTime(320 + pwr * 140, now);
+      wFilter.frequency.exponentialRampToValueAtTime(1050 + pwr * 650, now + whooshDur * 0.85);
+      wFilter.Q.value = 1.5;
+      const wGain = ctx.createGain();
+      wGain.gain.setValueAtTime(0.001, now);
+      wGain.gain.linearRampToValueAtTime(0.13 + pwr * 0.09, now + 0.03);
+      wGain.gain.exponentialRampToValueAtTime(0.001, now + whooshDur);
+      whoosh.connect(wFilter).connect(wGain);
+      this.connectOutput(wGain, ctx, false);
+      whoosh.start(now, Math.random() * 0.4, whooshDur);
     }
-    const whoosh = ctx.createBufferSource();
-    whoosh.buffer = wBuf;
-    const wFilter = ctx.createBiquadFilter();
-    wFilter.type = 'bandpass';
-    wFilter.frequency.setValueAtTime(320 + pwr * 140, now);
-    wFilter.frequency.exponentialRampToValueAtTime(1050 + pwr * 650, now + whooshDur * 0.85);
-    wFilter.Q.value = 1.5;
-    const wGain = ctx.createGain();
-    wGain.gain.setValueAtTime(0.001, now);
-    wGain.gain.linearRampToValueAtTime(0.13 + pwr * 0.09, now + 0.03);
-    wGain.gain.exponentialRampToValueAtTime(0.001, now + whooshDur);
-    whoosh.connect(wFilter).connect(wGain);
-    this.connectOutput(wGain, ctx, false);
-    whoosh.start(now);
 
-    // 3. Soft early-flight backspin air whisper (0.09s -> 0.34s; dead silent before hoop arrival!)
+    // 3. Soft early-flight backspin air whisper (0.08s -> 0.33s; dead silent before hoop arrival!)
     const spinStart = now + 0.08;
     const spinDur = 0.25;
-    const sSize = Math.floor(ctx.sampleRate * spinDur);
-    const sBuf = ctx.createBuffer(1, sSize, ctx.sampleRate);
-    const sData = sBuf.getChannelData(0);
-    for (let i = 0; i < sSize; i++) {
-      const t = i / sSize;
-      // Subtle 14Hz backspin rib flutter
-      const flutter = 0.72 + 0.28 * Math.sin(t * Math.PI * 7);
-      sData[i] = (Math.random() * 2 - 1) * Math.sin(t * Math.PI) * flutter;
+    const spinSrc = this.createNoiseSource(ctx);
+    if (spinSrc) {
+      const sFilt = ctx.createBiquadFilter();
+      sFilt.type = 'bandpass';
+      sFilt.frequency.setValueAtTime(680, spinStart);
+      sFilt.frequency.exponentialRampToValueAtTime(420, spinStart + spinDur);
+      sFilt.Q.value = 2.4;
+      const sGain = ctx.createGain();
+      sGain.gain.setValueAtTime(0.001, spinStart);
+      sGain.gain.linearRampToValueAtTime(0.055, spinStart + 0.06);
+      sGain.gain.exponentialRampToValueAtTime(0.001, spinStart + spinDur);
+      spinSrc.connect(sFilt).connect(sGain);
+      this.connectOutput(sGain, ctx, false);
+      spinSrc.start(spinStart, Math.random() * 0.4, spinDur);
     }
-    const spinSrc = ctx.createBufferSource();
-    spinSrc.buffer = sBuf;
-    const sFilt = ctx.createBiquadFilter();
-    sFilt.type = 'bandpass';
-    sFilt.frequency.setValueAtTime(680, spinStart);
-    sFilt.frequency.exponentialRampToValueAtTime(420, spinStart + spinDur);
-    sFilt.Q.value = 2.4;
-    const sGain = ctx.createGain();
-    sGain.gain.setValueAtTime(0.001, spinStart);
-    sGain.gain.linearRampToValueAtTime(0.055, spinStart + 0.06);
-    sGain.gain.exponentialRampToValueAtTime(0.001, spinStart + spinDur);
-    spinSrc.connect(sFilt).connect(sGain);
-    this.connectOutput(sGain, ctx, false);
-    spinSrc.start(spinStart);
 
     // 4. Faint authentic gym sneaker chirp on stronger shots (power > 0.44)
     if (pwr > 0.44) {
@@ -306,39 +293,30 @@ export class SoundEngine {
     osc.stop(now + 0.065);
   }
 
-  /** Ultra-satisfying crisp nylon net swish ("ffft-WHIP!") — plays cleanly once per made basket */
+  /** Ultra-satisfying crisp nylon net swish ("ffft-WHIP!") — zero AudioBuffer allocation */
   public playSwish(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     const now = ctx.currentTime;
     const duration = 0.32;
-    const bufferSize = Math.floor(ctx.sampleRate * duration);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      const t = i / bufferSize;
-      const whip = Math.pow(Math.sin(t * Math.PI), 0.65) * (0.68 + 0.32 * Math.sin(t * Math.PI * 3.2));
-      data[i] = (Math.random() * 2 - 1) * whip;
+    const noise = this.createNoiseSource(ctx);
+    if (noise) {
+      const highBand = ctx.createBiquadFilter();
+      highBand.type = 'bandpass';
+      highBand.frequency.setValueAtTime(3800, now);
+      highBand.frequency.exponentialRampToValueAtTime(1500, now + duration);
+      highBand.Q.value = 1.1;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.38, now + 0.048);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+      noise.connect(highBand).connect(gain);
+      this.connectOutput(gain, ctx, true);
+      noise.start(now, Math.random() * 0.4, duration);
     }
-
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
-
-    const highBand = ctx.createBiquadFilter();
-    highBand.type = 'bandpass';
-    highBand.frequency.setValueAtTime(3800, now);
-    highBand.frequency.exponentialRampToValueAtTime(1500, now + duration);
-    highBand.Q.value = 1.1;
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.4, now + 0.048);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-
-    noise.connect(highBand).connect(gain);
-    this.connectOutput(gain, ctx, true);
-    noise.start(now);
 
     // Subtle crisp lower nylon snap whip
     const snapOsc = ctx.createOscillator();
@@ -386,23 +364,18 @@ export class SoundEngine {
       osc.stop(now + decay + 0.01);
     }
 
-    const snapSize = Math.floor(ctx.sampleRate * 0.04);
-    const snapBuf = ctx.createBuffer(1, snapSize, ctx.sampleRate);
-    const snapData = snapBuf.getChannelData(0);
-    for (let i = 0; i < snapSize; i++) {
-      snapData[i] = (Math.random() * 2 - 1) * (1 - i / snapSize);
+    const snapSrc = this.createNoiseSource(ctx);
+    if (snapSrc) {
+      const snapFilter = ctx.createBiquadFilter();
+      snapFilter.type = 'highpass';
+      snapFilter.frequency.value = 1400;
+      const snapGain = ctx.createGain();
+      snapGain.gain.setValueAtTime(vol * 0.52, now);
+      snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+      snapSrc.connect(snapFilter).connect(snapGain);
+      this.connectOutput(snapGain, ctx, true);
+      snapSrc.start(now, Math.random() * 0.5, 0.045);
     }
-    const snapSrc = ctx.createBufferSource();
-    snapSrc.buffer = snapBuf;
-    const snapFilter = ctx.createBiquadFilter();
-    snapFilter.type = 'highpass';
-    snapFilter.frequency.value = 1400;
-    const snapGain = ctx.createGain();
-    snapGain.gain.setValueAtTime(vol * 0.52, now);
-    snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
-    snapSrc.connect(snapFilter).connect(snapGain);
-    this.connectOutput(snapGain, ctx, true);
-    snapSrc.start(now);
   }
 
   /** Heavy tempered-glass backboard thud */
@@ -499,21 +472,15 @@ export class SoundEngine {
     osc.stop(patTime + 0.048);
   }
 
-  /** Subtle disappointed arena crowd "oooh..." exhale on close rim-outs */
+  /** Subtle disappointed arena crowd "oooh..." exhale on close rim-outs (zero AudioBuffer alloc) */
   public playRimOutSigh(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     const start = ctx.currentTime + 0.08;
     const dur = 0.55;
-    const size = Math.floor(ctx.sampleRate * dur);
-    const buf = ctx.createBuffer(1, size, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < size; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.sin((i / size) * Math.PI);
-    }
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
+    const src = this.createNoiseSource(ctx);
+    if (!src) return;
     const filt = ctx.createBiquadFilter();
     filt.type = 'bandpass';
     filt.frequency.setValueAtTime(640, start);
@@ -525,7 +492,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
     src.connect(filt).connect(gain);
     this.connectOutput(gain, ctx, true);
-    src.start(start);
+    src.start(start, Math.random() * 0.3, dur);
   }
 
   /**
@@ -573,30 +540,24 @@ export class SoundEngine {
       osc.stop(start + 0.25);
     });
 
-    // 3. Arena crowd roar swell (subtle pop on 1x, roaring stadium hype on 2x & 3x+!)
+    // 3. Arena crowd roar swell (zero AudioBuffer alloc — reuses pre-built looped noiseBuffer!)
     const cheerDur = streak >= 3 ? 1.1 : streak >= 2 ? 0.85 : 0.55;
-    const bufSize = Math.floor(ctx.sampleRate * cheerDur);
-    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) {
-      const t = i / bufSize;
-      data[i] = (Math.random() * 2 - 1) * Math.pow(Math.sin(t * Math.PI), 0.75);
+    const src = this.createNoiseSource(ctx);
+    if (src) {
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(950, startBase);
+      filt.frequency.linearRampToValueAtTime(1450, startBase + cheerDur * 0.4);
+      filt.Q.value = 0.75;
+      const cGain = ctx.createGain();
+      const peakCheer = Math.min(0.18, 0.045 + streak * 0.032);
+      cGain.gain.setValueAtTime(0.001, startBase);
+      cGain.gain.linearRampToValueAtTime(peakCheer, startBase + 0.16);
+      cGain.gain.exponentialRampToValueAtTime(0.001, startBase + cheerDur);
+      src.connect(filt).connect(cGain);
+      this.connectOutput(cGain, ctx, true);
+      src.start(startBase, Math.random() * 0.4, cheerDur);
     }
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const filt = ctx.createBiquadFilter();
-    filt.type = 'bandpass';
-    filt.frequency.setValueAtTime(950, startBase);
-    filt.frequency.linearRampToValueAtTime(1450, startBase + cheerDur * 0.4);
-    filt.Q.value = 0.75;
-    const cGain = ctx.createGain();
-    const peakCheer = Math.min(0.18, 0.045 + streak * 0.032);
-    cGain.gain.setValueAtTime(0.001, startBase);
-    cGain.gain.linearRampToValueAtTime(peakCheer, startBase + 0.16);
-    cGain.gain.exponentialRampToValueAtTime(0.001, startBase + cheerDur);
-    src.connect(filt).connect(cGain);
-    this.connectOutput(cGain, ctx, true);
-    src.start(startBase);
   }
 
   /** Adrenaline final-10-seconds clutch heartbeat + crisp arena countdown tick */

@@ -45,6 +45,8 @@ const INITIAL_TELEMETRY: HudTelemetry = {
 export function App() {
   const ballInFlightRef = useRef<boolean>(false);
 
+  const [settings, setSettings] = useState<PlayerSettings>(() => loadPlayerSettings());
+
   const {
     videoRef,
     webcamStatus,
@@ -62,11 +64,10 @@ export function App() {
     startCameraAndTracking,
     captureCalibration,
     resetCalibration,
-  } = useHandTracking(ballInFlightRef);
+  } = useHandTracking(ballInFlightRef, settings.gyroEnabled);
 
   const soundEngineRef = useRef<SoundEngine>(new SoundEngine());
   const [muted, setMuted] = useState(false);
-  const [settings, setSettings] = useState<PlayerSettings>(() => loadPlayerSettings());
   const [game, setGame] = useState<GameSnapshot>(() => createInitialGameSnapshot());
   const [roundNonce, setRoundNonce] = useState(0);
   const [calibrationOpen, setCalibrationOpen] = useState(false);

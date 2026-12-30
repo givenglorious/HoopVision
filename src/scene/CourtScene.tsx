@@ -304,18 +304,6 @@ export const CourtScene = memo(function CourtScene() {
                   toneMapped={false}
                 />
               </mesh>
-              {i === 0 && (
-                <mesh position={[0, -4.8, 0]}>
-                  <coneGeometry args={[3.6, 9.4, 12, 1, true]} />
-                  <meshBasicMaterial
-                    color="#fff2dc"
-                    transparent
-                    opacity={0.032}
-                    depthWrite={false}
-                    side={2}
-                  />
-                </mesh>
-              )}
             </group>
           ))}
         </group>

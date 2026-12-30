@@ -94,6 +94,7 @@ export function HandTrackerPreview({
   useEffect(() => {
     let rafId = 0;
     let lastDrawnFrameTs = -1;
+    let lastDrawnHandCount = -1;
     let lastIdleDrawMs = 0;
 
     const render = (nowMs: number) => {
@@ -103,14 +104,18 @@ export function HandTrackerPreview({
       }
       const canvas = canvasRef.current;
       const frame = latestFrameRef.current;
-      // Cap 2D radar redraws to ~12Hz so WebGL court always gets main-thread priority
+      const handCount = frame?.handCount ?? 0;
+      // Skip redundant 2D canvas redraws while dribbling (0 hands visible) after drawing once!
       const frameTs = frame ? frame.timestampMs : -2;
+      const countChanged = handCount !== lastDrawnHandCount;
       const shouldDraw =
-        (frameTs !== lastDrawnFrameTs && nowMs - lastIdleDrawMs >= 80) ||
-        (frame === null && nowMs - lastIdleDrawMs > 380);
+        countChanged ||
+        (handCount > 0 && frameTs !== lastDrawnFrameTs && nowMs - lastIdleDrawMs >= 80) ||
+        (handCount === 0 && nowMs - lastIdleDrawMs > 600);
 
       if (canvas && shouldDraw) {
         lastDrawnFrameTs = frameTs;
+        lastDrawnHandCount = handCount;
         lastIdleDrawMs = nowMs;
         const ctx = canvas.getContext('2d');
         if (ctx) {
