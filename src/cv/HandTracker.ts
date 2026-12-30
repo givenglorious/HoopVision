@@ -263,13 +263,13 @@ export class HandTracker {
     if (video.currentTime === this.lastVideoTime) {
       return null;
     }
-    // Self-tuning FPS-first adaptive cadence:
-    // - Hands visible: ~16-24Hz (40-62ms cap — avoids 12 FPS sluggishness while keeping 3D smooth)
-    // - Idle (0 hands): ~11-12Hz (85ms) -> responsive hand pickup while leaving main thread wide open
+    // Low-latency adaptive cadence:
+    // - Hands visible: 22-30 FPS (26ms floor, scales cleanly only if detect cost spikes)
+    // - Idle (0 hands): ~15-18 FPS (55ms) -> instant hand pickup while saving idle CPU
     const hadHands = Boolean(this.prevLeft || this.prevRight);
     const minGapMs = hadHands
-      ? Math.max(40, Math.min(62, this.lastDetectCostMs * 1.85))
-      : Math.max(85, Math.min(130, this.lastDetectCostMs * 3.0));
+      ? Math.max(26, Math.min(45, this.lastDetectCostMs * 1.25))
+      : Math.max(55, Math.min(95, this.lastDetectCostMs * 2.0));
     if (this.lastFrameTs > 0 && nowMs - this.lastFrameTs < minGapMs) {
       return null;
     }

@@ -167,10 +167,10 @@ export function HandTrackerPreview({
       const handCount = frame?.handCount ?? 0;
       const frameTs = frame ? frame.timestampMs : -2;
       const countChanged = handCount !== lastDrawnHandCount;
-      // Redraw radar at ~7Hz when hands visible; draw once when idle (zero idle Canvas2D churn!)
+      // Smooth ~15Hz radar redraw when hands visible (cached offscreen grid keeps this <0.2ms); 0 redraws when idle
       const shouldDraw =
         countChanged ||
-        (handCount > 0 && frameTs !== lastDrawnFrameTs && nowMs - lastIdleDrawMs >= 140);
+        (handCount > 0 && frameTs !== lastDrawnFrameTs && nowMs - lastIdleDrawMs >= 65);
 
       if (canvas && shouldDraw) {
         lastDrawnFrameTs = frameTs;

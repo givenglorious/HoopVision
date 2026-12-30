@@ -84,8 +84,10 @@ export class WebcamService {
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: 'user',
-            width: { ideal: 640 },
-            height: { ideal: 480 },
+            // Native 4:3 full-FOV 320x240 (4x fewer pixels uploaded to GPU than 640x480,
+            // while still sharper than MediaPipe's internal 224x224 landmark network!)
+            width: { ideal: 320 },
+            height: { ideal: 240 },
             frameRate: { ideal: 30, max: 30 },
           },
           audio: false,
