@@ -212,15 +212,25 @@ export function App() {
     void refreshLeaderboard();
   }, [refreshLeaderboard]);
 
-  const handleShotLaunched = useCallback((_powerNormalized: number) => {
-    setGame((prev) => recordShotAttempt(prev));
-  }, []);
+  const handleShotLaunched = useCallback(
+    (_powerNormalized: number, releaseQuality: number, isGreenRelease: boolean) => {
+      setGame((prev) =>
+        recordShotAttempt(prev, releaseQuality, isGreenRelease, performance.now()),
+      );
+    },
+    [],
+  );
 
   const difficultyRef = useRef(settings.difficulty);
   difficultyRef.current = settings.difficulty;
 
   const handleShotOutcome = useCallback(
-    (outcome: ShotOutcome, powerNormalized: number) => {
+    (
+      outcome: ShotOutcome,
+      powerNormalized: number,
+      releaseQuality: number,
+      isGreenRelease: boolean,
+    ) => {
       setGame((prev) => {
         const next = applyShotOutcome(
           prev,
@@ -228,6 +238,8 @@ export function App() {
           performance.now(),
           powerNormalized,
           difficultyRef.current,
+          releaseQuality,
+          isGreenRelease,
         );
         if (outcome.made) {
           soundEngineRef.current.playScoreChime(next.streak);

@@ -133,6 +133,8 @@ export function GameHUD({
   const now = performance.now();
   const showNotification =
     game.notification !== null && now - game.notification.timestampMs < 1850;
+  const showGreenFlash =
+    game.greenFlash !== null && now - game.greenFlash.timestampMs < 1150;
 
   const fgPct =
     game.shotsAttempted > 0
@@ -277,6 +279,23 @@ export function GameHUD({
         </div>
       </div>
 
+      {/* GREEN RELEASE FLASH (on 88–100% release perfection) */}
+      {showGreenFlash && !showNotification && game.greenFlash && (
+        <div
+          key={`green-${game.greenFlash.id}`}
+          className="animate-score-pop pointer-events-none fixed inset-x-0 top-20 flex justify-center"
+        >
+          <div className="border-y border-emerald-400/70 bg-[#041b11]/85 px-6 py-1.5 text-center backdrop-blur-sm">
+            <div className="font-display text-2xl font-black uppercase leading-none tracking-[0.16em] text-emerald-300">
+              {game.greenFlash.quality >= 99 ? 'PERFECT GREEN' : 'GREEN RELEASE'}
+            </div>
+            <div className="mt-0.5 font-mono text-[11px] font-bold tracking-[0.22em] text-emerald-100/90">
+              {game.greenFlash.quality}% TIMING
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* CENTER-TOP SHOT OUTCOME TOAST */}
       {showNotification && game.notification && (
         <div
@@ -291,19 +310,22 @@ export function GameHUD({
             }`}
           >
             <div className="font-display text-3xl font-black uppercase leading-none tracking-wider">
+              {game.notification.made && game.notification.isGreenRelease ? 'GREEN ' : ''}
               {game.notification.classification}
               {game.notification.made ? ` +${game.notification.points}` : ''}
             </div>
             <div
               className={`mt-1 text-[11px] font-bold tracking-wider ${
-                game.notification.powerFeedback === 'PERFECT'
+                game.notification.isGreenRelease || game.notification.powerFeedback === 'PERFECT'
                   ? 'text-emerald-300'
                   : game.notification.powerFeedback === 'TOO SOFT'
                     ? 'text-sky-300'
                     : 'text-orange-300'
               }`}
             >
-              {game.notification.powerFeedback} POWER • {game.notification.powerPct}%
+              {game.notification.isGreenRelease
+                ? `GREEN RELEASE • ${game.notification.releaseQuality}%`
+                : `${game.notification.powerFeedback} POWER • ${game.notification.powerPct}%`}
             </div>
           </div>
         </div>
@@ -319,7 +341,13 @@ export function GameHUD({
               <span className="text-sky-300/90">Soft</span>
             </div>
 
-            <div className="relative h-44 w-2.5 overflow-hidden rounded-full bg-black/55 ring-1 ring-white/15">
+            <div
+              className={`relative h-44 w-2.5 overflow-hidden rounded-full bg-black/55 transition ${
+                showGreenFlash
+                  ? 'ring-2 ring-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.75)]'
+                  : 'ring-1 ring-white/15'
+              }`}
+            >
               <div
                 className="absolute inset-x-0 border-y border-emerald-400 bg-emerald-400/30"
                 style={{

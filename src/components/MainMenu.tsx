@@ -113,7 +113,7 @@ export function MainMenu({
           HOOP<span className="text-[#ff5c16]">VISION</span>
         </h1>
         <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.38em] text-white/50">
-          v1.0 Beta
+          v1.01 Beta
         </p>
 
         {/* Borderless hairline check-in (no bulky boxed card) */}

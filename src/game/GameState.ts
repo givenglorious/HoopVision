@@ -13,6 +13,14 @@ export interface ShotNotification {
   made: boolean;
   powerPct: number;
   powerFeedback: PowerFeedback;
+  releaseQuality: number;
+  isGreenRelease: boolean;
+  timestampMs: number;
+}
+
+export interface GreenReleaseFlash {
+  id: number;
+  quality: number;
   timestampMs: number;
 }
 
@@ -27,6 +35,7 @@ export interface GameSnapshot {
   bestStreak: number;
   isNewBest: boolean;
   notification: ShotNotification | null;
+  greenFlash: GreenReleaseFlash | null;
 }
 
 const BEST_SCORE_STORAGE_KEY = 'hoopvision_best_score_v1';
@@ -63,6 +72,7 @@ export function createInitialGameSnapshot(bestScore = loadBestScore()): GameSnap
     bestStreak: 0,
     isNewBest: false,
     notification: null,
+    greenFlash: null,
   };
 }
 
@@ -78,14 +88,27 @@ export function startNewRound(prev: GameSnapshot): GameSnapshot {
     bestStreak: 0,
     isNewBest: false,
     notification: null,
+    greenFlash: null,
   };
 }
 
-export function recordShotAttempt(prev: GameSnapshot): GameSnapshot {
+export function recordShotAttempt(
+  prev: GameSnapshot,
+  releaseQuality = 0,
+  isGreenRelease = false,
+  nowMs = 0,
+): GameSnapshot {
   if (prev.phase !== 'playing') return prev;
   return {
     ...prev,
     shotsAttempted: prev.shotsAttempted + 1,
+    greenFlash: isGreenRelease
+      ? {
+          id: prev.shotsAttempted + 1,
+          quality: releaseQuality,
+          timestampMs: nowMs,
+        }
+      : prev.greenFlash,
   };
 }
 
@@ -105,6 +128,8 @@ export function applyShotOutcome(
   nowMs: number,
   shotPowerNormalized = 0.5,
   difficulty: ShotDifficulty = 'pro',
+  releaseQuality = 0,
+  isGreenRelease = false,
 ): GameSnapshot {
   const newScore = prev.score + outcome.points;
   const isNewBest = newScore > prev.bestScore;
@@ -130,6 +155,8 @@ export function applyShotOutcome(
       made: outcome.made,
       powerPct: Math.round(shotPowerNormalized * 100),
       powerFeedback: classifyPowerFeedback(shotPowerNormalized, difficulty),
+      releaseQuality,
+      isGreenRelease,
       timestampMs: nowMs,
     },
   };

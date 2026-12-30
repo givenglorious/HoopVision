@@ -16,6 +16,7 @@ import { ArenaScoreboard } from './ArenaScoreboard';
 import { BasketballHoop } from './BasketballHoop';
 import { BasketballMesh } from './BasketballMesh';
 import { CourtScene } from './CourtScene';
+import { GreenShotEffect, type GreenEffectState } from './GreenShotEffect';
 import type { GyroOrientation } from './useFirstPersonGyro';
 import { VirtualHands, type DribbleState } from './VirtualHands';
 
@@ -42,8 +43,17 @@ interface HoopVisionCanvasProps {
   latestFrameRef: React.MutableRefObject<HandTrackingFrame | null>;
   calibrationManager: CalibrationManager;
   soundEngine: SoundEngine;
-  onShotLaunched: (powerNormalized: number) => void;
-  onShotOutcome: (outcome: ShotOutcome, powerNormalized: number) => void;
+  onShotLaunched: (
+    powerNormalized: number,
+    releaseQuality: number,
+    isGreenRelease: boolean,
+  ) => void;
+  onShotOutcome: (
+    outcome: ShotOutcome,
+    powerNormalized: number,
+    releaseQuality: number,
+    isGreenRelease: boolean,
+  ) => void;
   onTelemetry: (telemetry: HudTelemetry) => void;
   onTickRound: (dtSeconds: number) => void;
 }
@@ -268,6 +278,21 @@ function SimulationScene({
   const waitingForBallResolutionRef = useRef(false);
   const resolvedAtMsRef = useRef(0);
   const activeShotPowerRef = useRef(0.5);
+  const activeShotQualityRef = useRef(0);
+  const activeShotGreenRef = useRef(false);
+  const greenEffectRef = useRef<GreenEffectState>({
+    active: false,
+    shotId: -1,
+    quality: 0,
+    startTimeMs: 0,
+    originX: 0,
+    originY: COURT.HOLD_BASE_POS.y,
+    originZ: COURT.HOLD_BASE_POS.z,
+    ballInFlight: false,
+    ballX: 0,
+    ballY: COURT.HOLD_BASE_POS.y,
+    ballZ: COURT.HOLD_BASE_POS.z,
+  });
   const swishPlayedShotIdRef = useRef(-1);
   const wasOnTargetRef = useRef(false);
   const lastAimLockSfxMsRef = useRef(0);
@@ -280,6 +305,7 @@ function SimulationScene({
     waitingForBallResolutionRef.current = false;
     resolvedAtMsRef.current = 0;
     timerAccumRef.current = 0;
+    greenEffectRef.current.active = false;
   }, [roundNonce]);
 
   useFrame((_, delta) => {
@@ -313,13 +339,39 @@ function SimulationScene({
     gestureOutputRef.current = gOut;
 
     if (gOut.triggeredShot && canShootNow) {
-      physics.launch(gOut.triggeredShot);
+      const shot = gOut.triggeredShot;
+      const quality = shot.releaseQuality ?? 0;
+      const isGreen = Boolean(shot.isGreenRelease);
+
+      physics.launch(shot);
       waitingForBallResolutionRef.current = true;
       resolvedAtMsRef.current = 0;
-      activeShotPowerRef.current = gOut.triggeredShot.powerNormalized;
+      activeShotPowerRef.current = shot.powerNormalized;
+      activeShotQualityRef.current = quality;
+      activeShotGreenRef.current = isGreen;
       swishPlayedShotIdRef.current = -1;
-      soundEngine.playRelease(gOut.triggeredShot.powerNormalized);
-      onShotLaunched(gOut.triggeredShot.powerNormalized);
+
+      if (isGreen) {
+        greenEffectRef.current = {
+          active: true,
+          shotId: shot.shotId,
+          quality,
+          startTimeMs: nowMs,
+          originX: shot.releasePosition.x,
+          originY: shot.releasePosition.y,
+          originZ: shot.releasePosition.z - 0.08,
+          ballInFlight: true,
+          ballX: shot.releasePosition.x,
+          ballY: shot.releasePosition.y,
+          ballZ: shot.releasePosition.z,
+        };
+        soundEngine.playGreenRelease(quality);
+      } else {
+        greenEffectRef.current.active = false;
+      }
+
+      soundEngine.playRelease(shot.powerNormalized);
+      onShotLaunched(shot.powerNormalized, quality, isGreen);
     }
 
     const currentBody = physics.getState();
@@ -364,14 +416,23 @@ function SimulationScene({
             soundEngine.playSwish();
           }
         }
-        onShotOutcome(outcome, activeShotPowerRef.current);
+        onShotOutcome(
+          outcome,
+          activeShotPowerRef.current,
+          activeShotQualityRef.current,
+          activeShotGreenRef.current,
+        );
       }
 
       const postResolveDelayPassed =
         !waitingForBallResolutionRef.current &&
         resolvedAtMsRef.current > 0 &&
         nowMs - resolvedAtMsRef.current >= 420;
-      const safetyReturn = currentBody.flightTime >= 3.2;
+      // Allow extra time when ball is actively circling/rattling on the rim so orbiting shots finish naturally!
+      const ballNearRim =
+        currentBody.position.y > COURT.HOOP_Y - 0.45 &&
+        Math.hypot(currentBody.position.x - COURT.HOOP_X, currentBody.position.z - COURT.HOOP_Z) < 0.8;
+      const safetyReturn = currentBody.flightTime >= (ballNearRim ? 4.8 : 3.2);
 
       if (
         (postResolveDelayPassed || safetyReturn) &&
@@ -437,6 +498,10 @@ function SimulationScene({
     ballFlightRef.current.inFlight = finalBody.isInFlight;
     ballFlightRef.current.x = finalBody.position.x;
     ballFlightRef.current.y = finalBody.position.y;
+    greenEffectRef.current.ballInFlight = finalBody.isInFlight;
+    greenEffectRef.current.ballX = finalBody.position.x;
+    greenEffectRef.current.ballY = finalBody.position.y;
+    greenEffectRef.current.ballZ = finalBody.position.z;
 
     const mesh = ballMeshRef.current;
     if (mesh) {
@@ -514,6 +579,7 @@ function SimulationScene({
       />
       <BasketballHoop netSwayRef={netSwayRef} rimShakeRef={rimShakeRef} />
       <BasketballMesh ref={ballMeshRef} />
+      <GreenShotEffect effectRef={greenEffectRef} />
       {/* Dynamic floor contact shadow following the basketball (zero shadow-pass GPU overhead!) */}
       <mesh ref={ballShadowRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.009, 3.85]}>
         <circleGeometry args={[COURT.BALL_RADIUS * 1.15, 18]} />

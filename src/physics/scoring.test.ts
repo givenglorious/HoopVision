@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { solveIdealLaunchSpeed } from '../cv/GestureRecognizer';
+import {
+  computeReleaseQuality,
+  solveIdealLaunchSpeed,
+} from '../cv/GestureRecognizer';
 import { BasketballPhysics } from './BasketballPhysics';
 import { COURT } from './constants';
 import { HoopScoring, type ShotOutcome } from './HoopScoring';
@@ -246,5 +249,93 @@ describe('Phase 4 — Hoop Collision Detection, Pass-Through Scoring & Arcade Ro
     expect(board.players[0].name).toBe('Raka');
     expect(board.players[1].name).toBe('Given');
     expect(board.recentRuns[0].name).toBe('Raka');
+  });
+
+  it('triggers Green Release on perfect 100% and near-100% shots while rejecting off-aim or weak shots', () => {
+    const perfect = computeReleaseQuality(0.5, 0, 0.32, 0.68);
+    expect(perfect.releaseQuality).toBe(100);
+    expect(perfect.isGreenRelease).toBe(true);
+
+    const nearPerfect = computeReleaseQuality(0.525, 0.02, 0.32, 0.68);
+    expect(nearPerfect.releaseQuality).toBeGreaterThanOrEqual(88);
+    expect(nearPerfect.isGreenRelease).toBe(true);
+
+    const weakShot = computeReleaseQuality(0.25, 0, 0.32, 0.68);
+    expect(weakShot.isGreenRelease).toBe(false);
+
+    const wideAim = computeReleaseQuality(0.5, 0.35, 0.32, 0.68);
+    expect(wideAim.isGreenRelease).toBe(false);
+  });
+
+  it('produces genuine physics-based rim orbiting (both rim-in BUCKET and rim-out MISS) with zero probability', () => {
+    const runRimTrace = (
+      shotId: number,
+      releasePos: { x: number; y: number; z: number },
+      velocity: { x: number; y: number; z: number },
+      angularVelocity: { x: number; y: number; z: number },
+    ) => {
+      const physics = new BasketballPhysics();
+      const scoring = new HoopScoring();
+      physics.launch({
+        shotId,
+        releasePosition: releasePos,
+        velocity,
+        angularVelocity,
+        powerNormalized: 0.5,
+        aimYawDeg: 0,
+        launchPitchDeg: 58,
+      });
+
+      let prevAngle: number | null = null;
+      let totalSweepRad = 0;
+      let outcome: ShotOutcome | null = null;
+
+      for (let i = 0; i < 300; i++) {
+        physics.step(1 / 60);
+        const st = physics.getState();
+        if (st.hitRim && st.position.y > COURT.HOOP_Y - 0.12 && st.position.y < COURT.HOOP_Y + 0.32) {
+          const ang = Math.atan2(st.position.z - COURT.HOOP_Z, st.position.x - COURT.HOOP_X);
+          if (prevAngle !== null) {
+            let d = ang - prevAngle;
+            if (d > Math.PI) d -= Math.PI * 2;
+            if (d < -Math.PI) d += Math.PI * 2;
+            totalSweepRad += Math.abs(d);
+          }
+          prevAngle = ang;
+        }
+        const res = scoring.evaluate(st);
+        if (res && !outcome) outcome = res;
+      }
+
+      return {
+        outcome,
+        hitRim: physics.getState().hitRim,
+        sweepDeg: (totalSweepRad * 180) / Math.PI,
+      };
+    };
+
+    // 1. Moderate inner-lip tangential speed (centrifugal < gravity) -> orbits steel rim and spirals IN (BUCKET)
+    const orbitIn = runRimTrace(
+      201,
+      { x: COURT.RIM_RADIUS - 0.055, y: COURT.HOOP_Y + 0.122, z: -0.02 },
+      { x: -0.24, y: -0.25, z: 0.92 },
+      { x: 6, y: 0, z: 0 },
+    );
+    expect(orbitIn.hitRim).toBe(true);
+    expect(orbitIn.sweepDeg).toBeGreaterThan(45);
+    expect(orbitIn.outcome?.made).toBe(true);
+    expect(orbitIn.outcome?.classification).toBe('BUCKET');
+
+    // 2. Faster tangential speed from almost the same spot (centrifugal > gravity) -> orbits iron then lips OUT (RIM OUT)
+    const orbitOut = runRimTrace(
+      202,
+      { x: COURT.RIM_RADIUS - 0.048, y: COURT.HOOP_Y + 0.125, z: -0.02 },
+      { x: -0.22, y: -0.25, z: 1.42 },
+      { x: 8, y: 0, z: 0 },
+    );
+    expect(orbitOut.hitRim).toBe(true);
+    expect(orbitOut.sweepDeg).toBeGreaterThan(45);
+    expect(orbitOut.outcome?.made).toBe(false);
+    expect(orbitOut.outcome?.classification).toBe('RIM OUT');
   });
 });

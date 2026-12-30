@@ -59,6 +59,32 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+export const GREEN_RELEASE_THRESHOLD = 88;
+
+/**
+ * Evaluates shot release quality [0..100] from how close power is to ideal ballistic swish speed (50%)
+ * and how cleanly the aim is centered on the hoop. >= 88 triggers the Green Release effect.
+ */
+export function computeReleaseQuality(
+  powerNormalized: number,
+  targetX: number,
+  sweetSpotMin: number,
+  sweetSpotMax: number,
+): { releaseQuality: number; isGreenRelease: boolean } {
+  const halfSweet = Math.max(0.06, (sweetSpotMax - sweetSpotMin) * 0.5);
+  const powerErr = Math.abs(powerNormalized - 0.5);
+  const powerScore = clamp(1 - powerErr / (halfSweet * 2.0), 0, 1);
+
+  const aimErr = Math.abs(targetX - COURT.HOOP_X);
+  const aimScore = aimErr <= 0.045 ? 1 : clamp(1 - (aimErr - 0.045) / 0.28, 0, 1);
+
+  const releaseQuality = Math.round(clamp(powerScore * aimScore, 0, 1) * 100);
+  return {
+    releaseQuality,
+    isGreenRelease: releaseQuality >= GREEN_RELEASE_THRESHOLD,
+  };
+}
+
 function applyDeadzone(v: number, deadzone: number): number {
   if (Math.abs(v) <= deadzone) return 0;
   const sign = v < 0 ? -1 : 1;
@@ -709,12 +735,21 @@ export class GestureRecognizer {
         z: -spinMag * dirX,
       };
 
+      const { releaseQuality, isGreenRelease } = computeReleaseQuality(
+        powerNormalized,
+        targetX,
+        difficulty.sweetSpotMin,
+        difficulty.sweetSpotMax,
+      );
+
       triggeredShot = {
         shotId: this.nextShotId++,
         releasePosition,
         velocity,
         angularVelocity,
         powerNormalized,
+        releaseQuality,
+        isGreenRelease,
         aimYawDeg,
         launchPitchDeg,
       };

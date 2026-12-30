@@ -133,7 +133,7 @@ function resolveSphereVsBox(
 
 export class BasketballPhysics {
   private state: BasketballBodyState;
-  private readonly substeps = 4;
+  private readonly substeps = 8;
 
   constructor() {
     this.state = this.createInitialState();
@@ -278,7 +278,8 @@ export class BasketballPhysics {
       }
     }
 
-    // 5. Exact Steel Rim Torus collision
+    // 5. Exact Steel Rim Torus rigid-body contact (hollow thin-shell inertia I = 2/3 mR^2 + Coulomb friction)
+    //    Enables 100% genuine physics-driven rim circling, shooter's roll, and lip-outs with zero RNG.
     const rx = pos.x - COURT.HOOP_X;
     const rz = pos.z - COURT.HOOP_Z;
     const radialDist = Math.hypot(rx, rz);
@@ -311,22 +312,66 @@ export class BasketballPhysics {
       pos.y += ny * pen;
       pos.z += nz * pen;
 
+      // Contact offset vector from ball center to rim contact point: r_c = -r * n
+      const rcx = -r * nx;
+      const rcy = -r * ny;
+      const rcz = -r * nz;
+
+      // Contact point surface velocity: v_c = v + omega x r_c
+      const vcx = vel.x + (ang.y * rcz - ang.z * rcy);
+      const vcy = vel.y + (ang.z * rcx - ang.x * rcz);
+      const vcz = vel.z + (ang.x * rcy - ang.y * rcx);
+
       const vn = vel.x * nx + vel.y * ny + vel.z * nz;
       if (vn < 0) {
         const impactSpeed = -vn;
-        vel.x -= (1 + COURT.RIM_RESTITUTION) * vn * nx;
-        vel.y -= (1 + COURT.RIM_RESTITUTION) * vn * ny;
-        vel.z -= (1 + COURT.RIM_RESTITUTION) * vn * nz;
 
-        // Slight rim tangential friction & spin transfer (enables realistic shooter's roll!)
-        vel.x += ang.z * 0.015;
-        vel.z -= ang.x * 0.018;
-        ang.x *= 0.72;
-        ang.y *= 0.75;
-        ang.z *= 0.72;
+        // Velocity-dependent leather restitution: crisp bounce at high speed,
+        // soft deadening at low settling speeds so the ball can ride & orbit the iron ring.
+        const speedRatio = clamp((impactSpeed - 0.1) / 1.15, 0.03, 1);
+        const effRestitution = COURT.RIM_RESTITUTION * speedRatio;
+        const jn = -(1 + effRestitution) * vn;
+
+        vel.x += jn * nx;
+        vel.y += jn * ny;
+        vel.z += jn * nz;
+
+        // Tangential relative velocity at the steel contact patch
+        const vcn = vcx * nx + vcy * ny + vcz * nz;
+        const vtx = vcx - vcn * nx;
+        const vty = vcy - vcn * ny;
+        const vtz = vcz - vcn * nz;
+        const vtMag = Math.hypot(vtx, vty, vtz);
+
+        if (vtMag > 1e-5) {
+          const ux = vtx / vtMag;
+          const uy = vty / vtMag;
+          const uz = vtz / vtMag;
+
+          // Hollow spherical shell effective tangential mass ratio: 1 / (1 + mR^2 / I) = 1 / 2.5 = 0.4
+          const muRim = 0.44;
+          const jt = Math.min(0.4 * vtMag, muRim * jn);
+
+          vel.x -= jt * ux;
+          vel.y -= jt * uy;
+          vel.z -= jt * uz;
+
+          // Exact rotational impulse on hollow sphere: delta_omega = (r_c x (-jt * u)) / (2/3 r^2) = (1.5 * jt / r) * (n x u)
+          const spinFactor = (1.5 * jt) / r;
+          ang.x += spinFactor * (ny * uz - nz * uy);
+          ang.y += spinFactor * (nz * ux - nx * uz);
+          ang.z += spinFactor * (nx * uy - ny * ux);
+        }
+
+        // Gentle rubber rolling resistance while riding continuously along the rim tube
+        if (impactSpeed < 0.75) {
+          const rollDamp = Math.exp(-0.55 * dt);
+          vel.x *= rollDamp;
+          vel.z *= rollDamp;
+        }
 
         this.state.hitRim = true;
-        if (impactSpeed > 0.28) {
+        if (impactSpeed > 0.24) {
           events.push({ type: 'rim', impactSpeed, point: { x: cx, y: cy, z: cz } });
         }
       }

@@ -83,6 +83,8 @@ export interface ShotImpulse {
   velocity: Vec3;
   angularVelocity: Vec3;
   powerNormalized: number; // 0..1
+  releaseQuality?: number; // 0..100 shot timing + aim perfection score
+  isGreenRelease?: boolean; // True when releaseQuality >= 88 (perfect / near-100 green release)
   aimYawDeg: number;
   launchPitchDeg: number;
 }

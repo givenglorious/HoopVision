@@ -258,6 +258,33 @@ export class SoundEngine {
     }
   }
 
+  /** Crisp NBA-style emerald "GREEN RELEASE" crystalline chime (finishes cleanly by 0.36s, never clashes with swish!) */
+  public playGreenRelease(releaseQuality = 95): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const start = ctx.currentTime + 0.04;
+    const isExact100 = releaseQuality >= 99;
+    const notes = isExact100 ? [659.25, 987.77, 1318.51] : [659.25, 987.77];
+
+    notes.forEach((freq, idx) => {
+      const t0 = start + idx * 0.042;
+      const osc = ctx.createOscillator();
+      osc.type = idx === notes.length - 1 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, t0);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(isExact100 ? 0.11 : 0.085, t0 + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.24);
+
+      osc.connect(gain);
+      this.connectOutput(gain, ctx, true);
+      osc.start(t0);
+      osc.stop(t0 + 0.26);
+    });
+  }
+
   /** Tactile leather ball-catch pat when the ball returns to your hands */
   public playCatch(): void {
     const ctx = this.ensureContext();

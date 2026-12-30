@@ -13,13 +13,14 @@ export interface ShotOutcome {
 interface ActiveShotTracker {
   shotId: number;
   enteredUpperPlane: boolean;
+  cameFromBelowNet: boolean;
   disqualifiedFromBelow: boolean;
 }
 
 const UPPER_PLANE_Y = COURT.HOOP_Y;
 const LOWER_CONFIRM_Y = COURT.HOOP_Y - 0.18;
 const MISS_BELOW_Y = COURT.HOOP_Y - 0.9;
-const MAX_FLIGHT_SECONDS = 4.2;
+const MAX_FLIGHT_SECONDS = 5.2;
 
 export class HoopScoring {
   private readonly resolvedShotIds = new Set<number>();
@@ -52,6 +53,7 @@ export class HoopScoring {
       this.activeTracker = {
         shotId: body.shotId,
         enteredUpperPlane: false,
+        cameFromBelowNet: false,
         disqualifiedFromBelow: false,
       };
     }
@@ -60,14 +62,29 @@ export class HoopScoring {
     const curr = body.position;
     const tracker = this.activeTracker;
 
-    // 1. Disqualify shots that pass UPWARD through the hoop from underneath
+    // 1. Disqualify shots that truly rise UPWARD through the net from underneath the hoop
+    //    (without falsely disqualifying a top-down rim rattle that briefly dips & bounces on the iron).
+    if (prev.y <= LOWER_CONFIRM_Y && curr.y > LOWER_CONFIRM_Y) {
+      const denom = curr.y - prev.y;
+      const t = denom > 1e-6 ? (LOWER_CONFIRM_Y - prev.y) / denom : 0.5;
+      const crossX = prev.x + (curr.x - prev.x) * t;
+      const crossZ = prev.z + (curr.z - prev.z) * t;
+      const horizDist = Math.hypot(crossX - COURT.HOOP_X, crossZ - COURT.HOOP_Z);
+      if (horizDist <= COURT.RIM_RADIUS + 0.06) {
+        tracker.cameFromBelowNet = true;
+      }
+    }
+
     if (prev.y <= UPPER_PLANE_Y && curr.y > UPPER_PLANE_Y) {
       const denom = curr.y - prev.y;
       const t = denom > 1e-6 ? (UPPER_PLANE_Y - prev.y) / denom : 0.5;
       const crossX = prev.x + (curr.x - prev.x) * t;
       const crossZ = prev.z + (curr.z - prev.z) * t;
       const horizDist = Math.hypot(crossX - COURT.HOOP_X, crossZ - COURT.HOOP_Z);
-      if (horizDist <= COURT.RIM_RADIUS + 0.04) {
+      if (
+        horizDist <= COURT.RIM_RADIUS + 0.04 &&
+        (tracker.cameFromBelowNet || (!body.hitRim && body.velocity.y > 1.2))
+      ) {
         tracker.disqualifiedFromBelow = true;
       }
     }
