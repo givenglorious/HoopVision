@@ -225,4 +225,73 @@ describe('Phase 1 — Computer Vision & Calibration', () => {
     const f2 = rec.update({ left: mk('Left', 0.38, 0.49, 0.85, 2190), right: null, handCount: 1, timestampMs: 2190, fps: 18 }, cal, true, 2190);
     expect(f1.triggeredShot ?? f2.triggeredShot).not.toBeNull();
   });
+
+  it('fires cleanly at the END of a 12 FPS 1-motion shot (Photo 1 -> 2 -> 3 -> 4) even when palm dips slightly on gooseneck snap', () => {
+    const cal = new CalibrationManager();
+    const rec = new GestureRecognizer();
+    const mk = (side: 'Left' | 'Right', x: number, y: number, fu: number, ts: number): TrackedHand => ({
+      side,
+      ...computeHandMetrics(makeRawLandmarks(1 - x, y)),
+      palmCenter: { x, y },
+      fingerUpRatio: fu,
+      confidence: 0.9,
+      timestampMs: ts,
+    });
+
+    // Exact 12 FPS (83ms/frame) replay of user's 4 photos:
+    // Photo 1 -> 2 -> 3: smooth 1-motion lift with fingers UP (MUST NOT fire early!)
+    const preFrames = [
+      { ts: 5000, ly: 0.65, ry: 0.68, fu: 0.95 }, // Photo 1 hold
+      { ts: 5083, ly: 0.65, ry: 0.68, fu: 0.95 }, // settle
+      { ts: 5166, ly: 0.61, ry: 0.64, fu: 0.95 }, // rising
+      { ts: 5249, ly: 0.58, ry: 0.62, fu: 0.95 }, // Photo 2
+      { ts: 5332, ly: 0.55, ry: 0.59, fu: 0.95 }, // rising
+      { ts: 5415, ly: 0.53, ry: 0.57, fu: 0.95 }, // Photo 3 apex (still cocked -> MUST NOT shoot!)
+    ];
+    for (const pf of preFrames) {
+      const out = rec.update(
+        {
+          left: mk('Left', 0.38, pf.ly, 0.9, pf.ts),
+          right: mk('Right', 0.62, pf.ry, pf.fu, pf.ts),
+          handCount: 2,
+          timestampMs: pf.ts,
+          fps: 12,
+        },
+        cal,
+        true,
+        pf.ts,
+      );
+      expect(out.triggeredShot).toBeNull();
+    }
+
+    // Photo 4: end of 1-motion — wrist snaps flat into gooseneck while palm center dips +0.02 (0.57 -> 0.59)
+    const p4a = rec.update(
+      {
+        left: mk('Left', 0.38, 0.55, 0.9, 5498),
+        right: mk('Right', 0.62, 0.59, 0.05, 5498),
+        handCount: 2,
+        timestampMs: 5498,
+        fps: 12,
+      },
+      cal,
+      true,
+      5498,
+    );
+    const p4b = rec.update(
+      {
+        left: mk('Left', 0.38, 0.56, 0.9, 5581),
+        right: mk('Right', 0.62, 0.59, 0.02, 5581),
+        handCount: 2,
+        timestampMs: 5581,
+        fps: 12,
+      },
+      cal,
+      true,
+      5581,
+    );
+    const shot = p4a.triggeredShot ?? p4b.triggeredShot;
+    expect(shot).not.toBeNull();
+    expect(shot!.powerNormalized).toBeGreaterThanOrEqual(0.35);
+    expect(shot!.powerNormalized).toBeLessThanOrEqual(0.75);
+  });
 });

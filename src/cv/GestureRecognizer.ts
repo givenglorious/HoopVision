@@ -635,33 +635,74 @@ export class GestureRecognizer {
       }
     }
 
-    const cutoff = sampleTs - this.config.velocityWindowMs;
-    while (this.samples.length > 2 && this.samples[0].timestampMs < cutoff) {
+    // Keep 750ms of 1-motion history so a smooth Photo 1 -> 2 -> 3 -> 4 lift + end-of-motion wrist snap
+    // is never forgotten even at 12 FPS (83ms/frame), while short-window kinematics slice the latest ~260ms.
+    const motionCutoff = sampleTs - 750;
+    while (this.samples.length > 2 && this.samples[0].timestampMs < motionCutoff) {
       this.samples.shift();
     }
 
+    const shortCutoff = sampleTs - Math.max(this.config.velocityWindowMs, 260);
+    const shortSamples = this.samples.filter((s) => s.timestampMs >= shortCutoff);
+    const activeSamples = shortSamples.length >= 2 ? shortSamples : this.samples;
+
+    const snapCutoff = sampleTs - 420;
+    const snapSamples = this.samples.filter((s) => s.timestampMs >= snapCutoff);
+
     // Analyze biomechanics weighted strictly on the player's Shooting Hand + Two-Hand Midpoint
     const baselineScale = calibration.getProfile().baselineScale;
-    const midStroke = measureUpwardStroke(this.samples, (s) => s.midY);
-    const shooterStroke = measureUpwardStroke(this.samples, (s) => s.shooterY);
+    const midStroke = measureUpwardStroke(activeSamples, (s) => s.midY);
+    const shooterStroke = measureUpwardStroke(activeSamples, (s) => s.shooterY);
 
-    const midPush = measureForwardPush(this.samples, (s) => s.avgScale, baselineScale);
+    const midPush = measureForwardPush(activeSamples, (s) => s.avgScale, baselineScale);
     const shooterPush = measureForwardPush(
-      this.samples,
+      activeSamples,
       (s) => s.shooterScale,
       baselineScale,
     );
-    const shooterFlick = measureFingerFlick(this.samples, (s) => s.shooterOpenness);
-    const wristSnap = measureWristSnap(this.samples);
+    const shooterFlick = measureFingerFlick(activeSamples, (s) => s.shooterOpenness);
+    const wristSnap = measureWristSnap(snapSamples.length >= 2 ? snapSamples : activeSamples);
 
     upwardVelocity = Math.max(midStroke.upVel, shooterStroke.upVel * 0.94);
     const bestUpDisp = Math.max(midStroke.upDisp, shooterStroke.upDisp * 0.92);
     forwardPushVelocity = Math.max(midPush, shooterPush * 0.92);
 
-    // For real wrist-flick posture, measure upward release velocity strictly over the last 110ms
-    // so an earlier dip/lift to forehead ("ngeker") NEVER inflates flick power to 100%,
-    // AND detect downward drops so dropping hands to lap/scratching NEVER misfires!
-    const recentCutoff = sampleTs - 110;
+    // Measure 1-motion upward lift across the full 750ms stroke (Photo 1 -> Photo 3 apex -> Photo 4 snap)
+    // and track dropFromApex so natural 1-3% wrist-fold palm dip at Photo 4 is allowed while lap-drops are blocked!
+    const newestSample = this.samples[this.samples.length - 1];
+    const prevSample =
+      this.samples.length >= 2 ? this.samples[this.samples.length - 2] : newestSample;
+    const curY = newestSample.shooterY ?? newestSample.midY;
+    const prevY = prevSample.shooterY ?? prevSample.midY;
+    const lastFrameDtMs = Math.max(16, newestSample.timestampMs - prevSample.timestampMs);
+    const lastStepDrop = curY - prevY;
+
+    // Find the apex strictly within the last 300ms (so an old pump-fake peak 600ms ago never
+    // tricks dropFromApex!), then measure 1-motion lift from the lowest start Y in the 750ms buffer.
+    const apexWindowCutoff = sampleTs - 300;
+    let motionApexY = curY;
+    let motionApexIdx = this.samples.length - 1;
+    for (let i = 0; i < this.samples.length; i++) {
+      if (this.samples[i].timestampMs < apexWindowCutoff) continue;
+      const sy = this.samples[i].shooterY ?? this.samples[i].midY;
+      if (sy < motionApexY) {
+        motionApexY = sy;
+        motionApexIdx = i;
+      }
+    }
+    let motionStartY = motionApexY;
+    for (let i = 0; i <= motionApexIdx; i++) {
+      const sy = this.samples[i].shooterY ?? this.samples[i].midY;
+      if (sy > motionStartY) {
+        motionStartY = sy;
+      }
+    }
+    const motionLift = Math.max(0, motionStartY - motionApexY);
+    const dropFromApex = Math.max(0, curY - motionApexY);
+
+    // Adaptive release-velocity window (110ms at 22Hz, expands cleanly up to 180ms at 12 FPS)
+    const releaseWindowMs = Math.max(110, Math.min(180, lastFrameDtMs * 2.1));
+    const recentCutoff = sampleTs - releaseWindowMs;
     const recentSamples = this.samples.filter((s) => s.timestampMs >= recentCutoff);
     const releaseUpStroke =
       recentSamples.length >= 2
@@ -693,13 +734,14 @@ export class GestureRecognizer {
       }
     }
 
-    // Realistic gooseneck snap power scaling:
-    // Soft flip -> ~22-36%, Relaxed shot -> ~44-58% (Green!), Athletic -> ~58-78%, Explosive -> ~85-100%
+    // Realistic gooseneck snap power scaling (handles both explosive vertical jump shots AND
+    // smooth 1-motion apex wrist snaps where palm lift paused right as wrist broke at Photo 4):
     const snapBoost = wristSnap.hasPosture
       ? clamp((wristSnap.snapVel - 1.5) * 0.062, 0, 0.48)
       : 0;
+    const effectiveLiftVel = Math.max(releaseUpVel, Math.min(0.85, motionLift * 3.8));
     const rawShotDrive = wristSnap.hasPosture
-      ? releaseUpVel * 0.52 +
+      ? effectiveLiftVel * 0.52 +
         forwardPushVelocity * 0.22 +
         snapBoost +
         shooterFlick * 0.16
@@ -784,17 +826,24 @@ export class GestureRecognizer {
     //      (b) fingertips genuinely broke down into gooseneck (currentFingerUp <= 0.42 & snapDrop >= 0.34),
     //      (c) actual upward/forward motion (NEVER stationary, NEVER dropping hands downward!),
     //      (d) confirmed across >= 2 real camera frames (100% immune to 1-frame MediaPipe glitches!).
+    // 3. Detect 1-motion basketball release AT THE END of the motion (Photo 1 -> 2 -> 3 -> 4):
+    //    - During Photo 1 -> 2 -> 3 (rising cocked aim / pump fakes), fingertips stay UP -> NEVER fires early!
+    //    - At Photo 4 (end of 1-motion gooseneck wrist fold), palm may stop or dip 1-3% as wrist breaks over;
+    //      allow that natural apex wrist-fold while STILL blocking downward drops to lap!
     const shooterIsDriving =
       shooterStroke.upDisp >= 0.03 ||
       (shooterPush * settings.shotSensitivity >= 0.55 && shooterStroke.upDisp >= 0.018);
 
-    const notDroppingDown = recentNetUp >= -0.008;
-    const hasArmingLift =
-      bestUpDisp >= 0.012 ||
-      (bestUpDisp >= 0.008 && forwardPushVelocity * settings.shotSensitivity >= 0.3);
-    const hasRealShootingLift =
+    const notDroppingDown =
+      dropFromApex <= 0.065 && lastStepDrop <= 0.052 && recentNetUp >= -0.055;
+    const hasOneMotionLift =
+      motionLift >= 0.022 ||
       bestUpDisp >= 0.018 ||
-      (bestUpDisp >= 0.012 && forwardPushVelocity * settings.shotSensitivity >= 0.32);
+      (motionLift >= 0.012 && forwardPushVelocity * settings.shotSensitivity >= 0.3);
+    const hasArmingLift =
+      hasOneMotionLift ||
+      bestUpDisp >= 0.012 ||
+      (wristSnap.peakFingerUp >= 0.62 && wristSnap.currentFingerUp <= 0.28);
 
     // Stage 1 (Arm): wrist begins clearly breaking downward/forward from cocked pose (never on glitch rebound!)
     const isGooseneckArming =
@@ -807,23 +856,40 @@ export class GestureRecognizer {
       wristSnap.snapDrop >= 0.16 &&
       wristSnap.snapVel * settings.shotSensitivity >= 1.1;
 
-    // Stage 2 (Confirm): fingertips genuinely reached gooseneck follow-through with real upward lift
-    const isGooseneckWristFlick =
+    // Stage 2 (Confirm): hand genuinely reached end-of-motion gooseneck follow-through (Photo 4)
+    const isOneMotionGooseneck =
       isGooseneckArming &&
-      hasRealShootingLift &&
+      hasOneMotionLift &&
       wristSnap.currentFingerUp <= 0.48 &&
       wristSnap.snapDrop >= 0.24 &&
       wristSnap.snapVel * settings.shotSensitivity >= 1.15;
 
-    // Decisive athletic flick: hand drove sharply upward AND wrist snapped deep in 1 webcam frame
-    // (prevents fast shots from being swallowed if hand blurs/exits top of webcam on frame 2!)
+    // Also allow deliberate set-point wrist snap after holding still to aim at Photo 3
+    // (must break deeply from clearly cocked >= 0.62 down to full gooseneck <= 0.24 without dropping to lap)
+    const isSteadyAimFullSnap =
+      isGooseneckArming &&
+      dropFromApex <= 0.048 &&
+      wristSnap.peakFingerUp >= 0.62 &&
+      wristSnap.currentFingerUp <= 0.24 &&
+      wristSnap.snapDrop >= 0.48 &&
+      wristSnap.snapVel * settings.shotSensitivity >= 1.45;
+
+    const isGooseneckWristFlick = isOneMotionGooseneck || isSteadyAimFullSnap;
+
+    // End-of-motion 1-frame decisive release (prevents stuck ball at 12 FPS when Photo 3 -> Photo 4
+    // folds completely flat in a single webcam frame OR hand exits frame top on the very next frame!)
     const isDecisiveAthleticFlick =
-      isGooseneckWristFlick &&
-      shooterStroke.upDisp >= 0.055 &&
-      releaseUpVel >= 0.72 &&
-      wristSnap.currentFingerUp <= 0.34 &&
-      wristSnap.snapDrop >= 0.42 &&
-      wristSnap.snapVel * settings.shotSensitivity >= 2.1;
+      isOneMotionGooseneck &&
+      ((shooterStroke.upDisp >= 0.055 &&
+        releaseUpVel >= 0.72 &&
+        wristSnap.currentFingerUp <= 0.34 &&
+        wristSnap.snapDrop >= 0.42 &&
+        wristSnap.snapVel * settings.shotSensitivity >= 2.1) ||
+        (motionLift >= 0.045 &&
+          wristSnap.peakFingerUp >= 0.65 &&
+          wristSnap.currentFingerUp <= 0.18 &&
+          wristSnap.snapDrop >= 0.6 &&
+          wristSnap.snapVel * settings.shotSensitivity >= 2.4));
 
     const isHighSetPointPushFlick =
       wristSnap.hasPosture &&
